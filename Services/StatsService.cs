@@ -536,7 +536,12 @@ public sealed class StatsService : IStatsService
     {
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         if (CanUseLocalLeagueData)
-            return await GetLocalPlayerMatchesAsync(playerId, ct).ConfigureAwait(false);
+        {
+            // SQLite's async API can still run synchronously; keep history reads off the UI thread.
+            return MainThread.IsMainThread
+                ? await Task.Run(() => GetLocalPlayerMatchesAsync(playerId, ct), ct).ConfigureAwait(false)
+                : await GetLocalPlayerMatchesAsync(playerId, ct).ConfigureAwait(false);
+        }
         return await _api.GetPlayerMatchesAsync(playerId, ct).ConfigureAwait(false);
     }
 
@@ -628,21 +633,63 @@ public sealed class StatsService : IStatsService
             .Where(row => row.BatterId == playerId || row.NonStrikerId == playerId
                 || row.BowlerId == playerId || row.FielderId == playerId || row.DismissedPlayerId == playerId)
             .Select(row => row.MatchId).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var deliveryMatchSet = matchIdsFromDeliveries.ToHashSet();
         var completedMatches = await db.Matches.AsNoTracking()
             .Where(row => !row.IsDeleted && row.Status == MatchStatus.Completed)
             .OrderByDescending(row => row.MatchDateUtc).ToListAsync(ct).ConfigureAwait(false);
-        var matches = completedMatches.Where(match => matchIdsFromDeliveries.Contains(match.Id)
+        var matches = completedMatches.Where(match => deliveryMatchSet.Contains(match.Id)
                 || MatchRosterPayload.TryParse(match.SquadRosterJson)?.AllNamedPlayers()
                     .Any(player => player.Id == playerId) == true)
             .ToList();
         if (matches.Count == 0)
             return Array.Empty<ApiMatchSummaryDto>();
 
-        var ids = matches.Select(row => row.Id).ToHashSet();
+        var ids = matches.Select(row => row.Id).ToList();
         var matchTeamIds = matches.SelectMany(match => new[] { match.TeamAId, match.TeamBId }).Distinct().ToArray();
-        var innings = await db.Innings.AsNoTracking().Where(row => ids.Contains(row.MatchId))
-            .Include(row => row.Deliveries).ToListAsync(ct).ConfigureAwait(false);
-        var inningsByMatch = innings.GroupBy(row => row.MatchId).ToDictionary(group => group.Key, group => group.ToList());
+        // Aggregates only — never Include(Deliveries); that graph was crashing player history / H2H entry
+        // (Statistics → Tournaments player tap opens this path via GetPlayerTournamentHistoryAsync).
+        var innings = await db.Innings.AsNoTracking()
+            .Where(row => ids.Contains(row.MatchId))
+            .Select(row => new { row.Id, row.MatchId, row.BattingTeamId, row.BowlingTeamId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var inningsById = innings.ToDictionary(row => row.Id);
+        var ballTotals = await db.Deliveries.AsNoTracking()
+            .Where(row => ids.Contains(row.MatchId))
+            .GroupBy(row => new { row.MatchId, row.InningsId })
+            .Select(group => new
+            {
+                group.Key.MatchId,
+                group.Key.InningsId,
+                Runs = group.Sum(d => d.RunsOffBat + d.ExtraRuns),
+                Wickets = group.Count(d => d.IsWicket)
+            })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var scoreByMatchTeam = new Dictionary<(Guid MatchId, Guid TeamId), (int Runs, int Wickets)>();
+        foreach (var ball in ballTotals)
+        {
+            if (!inningsById.TryGetValue(ball.InningsId, out var inningsRow))
+                continue;
+            var key = (ball.MatchId, inningsRow.BattingTeamId);
+            scoreByMatchTeam.TryGetValue(key, out var cur);
+            scoreByMatchTeam[key] = (cur.Runs + ball.Runs, cur.Wickets + ball.Wickets);
+        }
+
+        var playerSide = await db.Deliveries.AsNoTracking()
+            .Where(row => ids.Contains(row.MatchId)
+                && (row.BatterId == playerId || row.NonStrikerId == playerId
+                    || row.BowlerId == playerId || row.FielderId == playerId || row.DismissedPlayerId == playerId))
+            .Select(row => new { row.MatchId, row.InningsId, row.BowlerId, row.FielderId })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var playerTeamByMatch = new Dictionary<Guid, Guid>();
+        foreach (var row in playerSide)
+        {
+            if (playerTeamByMatch.ContainsKey(row.MatchId) || !inningsById.TryGetValue(row.InningsId, out var inningsRow))
+                continue;
+            playerTeamByMatch[row.MatchId] = row.BowlerId == playerId || row.FielderId == playerId
+                ? inningsRow.BowlingTeamId
+                : inningsRow.BattingTeamId;
+        }
+
         var teams = await db.Teams.AsNoTracking()
             .Where(row => matchTeamIds.Contains(row.Id))
             .ToDictionaryAsync(row => row.Id, row => row.Name, ct).ConfigureAwait(false);
@@ -651,37 +698,28 @@ public sealed class StatsService : IStatsService
 
         return matches.Select(match =>
         {
-            var matchInnings = inningsByMatch.GetValueOrDefault(match.Id) ?? [];
-            var teamARuns = matchInnings.Where(row => row.BattingTeamId == match.TeamAId)
-                .SelectMany(row => row.Deliveries).Sum(delivery => delivery.RunsOffBat + delivery.ExtraRuns);
-            var teamAWickets = matchInnings.Where(row => row.BattingTeamId == match.TeamAId)
-                .SelectMany(row => row.Deliveries).Count(delivery => delivery.IsWicket);
-            var teamBRuns = matchInnings.Where(row => row.BattingTeamId == match.TeamBId)
-                .SelectMany(row => row.Deliveries).Sum(delivery => delivery.RunsOffBat + delivery.ExtraRuns);
-            var teamBWickets = matchInnings.Where(row => row.BattingTeamId == match.TeamBId)
-                .SelectMany(row => row.Deliveries).Count(delivery => delivery.IsWicket);
+            scoreByMatchTeam.TryGetValue((match.Id, match.TeamAId), out var teamA);
+            scoreByMatchTeam.TryGetValue((match.Id, match.TeamBId), out var teamB);
             var teamAName = teams.GetValueOrDefault(match.TeamAId, "Team A");
             var teamBName = teams.GetValueOrDefault(match.TeamBId, "Team B");
-            Guid? winner = teamARuns == teamBRuns ? null : teamARuns > teamBRuns ? match.TeamAId : match.TeamBId;
+            Guid? winner = teamA.Runs == teamB.Runs ? null : teamA.Runs > teamB.Runs ? match.TeamAId : match.TeamBId;
             var resultText = winner is null ? "Match tied"
                 : winner == match.TeamAId ? $"{teamAName} won" : $"{teamBName} won";
             var roster = MatchRosterPayload.TryParse(match.SquadRosterJson);
-            var appearances = matchInnings.SelectMany(inningsRow => inningsRow.Deliveries
-                .Select(delivery => (delivery, inningsRow)));
-            var involved = appearances.FirstOrDefault(pair => pair.delivery.BatterId == playerId
-                || pair.delivery.NonStrikerId == playerId || pair.delivery.BowlerId == playerId
-                || pair.delivery.FielderId == playerId || pair.delivery.DismissedPlayerId == playerId);
-            Guid? playerTeamId = involved.inningsRow is not null
-                ? involved.delivery.BowlerId == playerId || involved.delivery.FielderId == playerId
-                    ? involved.inningsRow.BowlingTeamId : involved.inningsRow.BattingTeamId
-                : roster?.TeamAPlayers.Concat(roster.TeamASubstitutes).Any(row => row.Id == playerId) == true
+            Guid? playerTeamId = playerTeamByMatch.TryGetValue(match.Id, out var sideTeamId)
+                ? sideTeamId
+                : null;
+            if (playerTeamId is null)
+            {
+                playerTeamId = roster?.TeamAPlayers.Concat(roster.TeamASubstitutes).Any(row => row.Id == playerId) == true
                     ? match.TeamAId
                     : roster?.TeamBPlayers.Concat(roster.TeamBSubstitutes).Any(row => row.Id == playerId) == true
-                        ? match.TeamBId : (Guid?)null;
+                        ? match.TeamBId : null;
+            }
             return new ApiMatchSummaryDto(match.Id, match.Title, match.TeamAId, match.TeamBId,
                 roster?.TeamAName ?? teamAName, roster?.TeamBName ?? teamBName, (byte)match.Status,
                 (byte)match.Format, match.MatchDateUtc, match.OversLimit, match.Venue,
-                teamARuns, teamAWickets, teamBRuns, teamBWickets, resultText, winner,
+                teamA.Runs, teamA.Wickets, teamB.Runs, teamB.Wickets, resultText, winner,
                 match.PlayerOfTheMatchPlayerId,
                 match.PlayerOfTheMatchPlayerId == playerId ? names : null,
                 (byte)match.OversMode, match.TournamentId, match.SeriesId, match.LiveStreamUrl, playerTeamId);

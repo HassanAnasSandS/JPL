@@ -34,11 +34,18 @@ public sealed partial class PlayerTournamentHistoryItem : ObservableObject
     public string StatusText { get; init; } = string.Empty;
     public ObservableCollection<ApiMatchSummaryDto> Matches { get; } = new();
     public int MatchCount => Matches.Count;
+    /// <summary>Only materialize nested match rows when expanded — BindableLayout is not virtualized.</summary>
+    public IEnumerable<ApiMatchSummaryDto> ExpandedMatches =>
+        IsExpanded ? Matches : Array.Empty<ApiMatchSummaryDto>();
     private bool _isExpanded;
     public bool IsExpanded
     {
         get => _isExpanded;
-        set => SetProperty(ref _isExpanded, value);
+        set
+        {
+            if (SetProperty(ref _isExpanded, value))
+                OnPropertyChanged(nameof(ExpandedMatches));
+        }
     }
 }
 

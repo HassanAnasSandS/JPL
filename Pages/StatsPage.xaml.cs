@@ -33,6 +33,11 @@ public partial class StatsPage : ContentPage
             _vm.ClosePartnershipDetailsCommand.Execute(null);
             return true;
         }
+        if (_vm.ShowPlayerTournamentHistory)
+        {
+            _vm.ClosePlayerTournamentHistoryCommand.Execute(null);
+            return true;
+        }
         return base.OnBackButtonPressed();
     }
 
