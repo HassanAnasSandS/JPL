@@ -1,420 +1,445 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
-             xmlns:jpl="clr-namespace:JPL"
              xmlns:vm="clr-namespace:JPL.ViewModels"
              xmlns:svc="clr-namespace:JPL.Services"
+             xmlns:ctrl="clr-namespace:JPL.Controls"
              x:Class="JPL.Pages.NetsScoringPage"
              x:DataType="vm:NetsScoringViewModel"
              Title="Nets scoring"
              BackgroundColor="{StaticResource PageBackground}">
-    <ScrollView VerticalOptions="Fill"
-                VerticalScrollBarVisibility="Default"
-                HorizontalScrollBarVisibility="Never">
-        <VerticalStackLayout Padding="12,12,12,16" Spacing="12" VerticalOptions="Start">
+    <ContentPage.Resources>
+        <Style x:Key="EndName" TargetType="Label">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextColor" Value="{StaticResource TextSecondary}" />
+            <Setter Property="VerticalOptions" Value="Center" />
+        </Style>
+        <Style x:Key="EndFigures" TargetType="Label">
+            <Setter Property="FontSize" Value="16" />
+            <Setter Property="FontFamily" Value="OpenSansSemibold" />
+            <Setter Property="TextColor" Value="{StaticResource TextPrimary}" />
+            <Setter Property="HorizontalTextAlignment" Value="End" />
+            <Setter Property="VerticalOptions" Value="Center" />
+            <Setter Property="LineBreakMode" Value="NoWrap" />
+        </Style>
+        <Style x:Key="RunButton" TargetType="Button" BasedOn="{StaticResource ScorePadButton}">
+            <Setter Property="MinimumHeightRequest" Value="54" />
+            <Setter Property="HeightRequest" Value="{OnIdiom Phone=54, Default=64}" />
+            <Setter Property="CornerRadius" Value="14" />
+            <Setter Property="FontSize" Value="24" />
+        </Style>
+        <Style x:Key="BallToggle" TargetType="Button" BasedOn="{StaticResource ActionButton}">
+            <Setter Property="BackgroundColor" Value="{StaticResource DangerSoft}" />
+            <Setter Property="TextColor" Value="{StaticResource Danger}" />
+            <Setter Property="CornerRadius" Value="12" />
+            <Setter Property="Padding" Value="4,0" />
+            <Setter Property="HeightRequest" Value="44" />
+        </Style>
+    </ContentPage.Resources>
 
-            <Border StrokeThickness="0"
-                    BackgroundColor="{StaticResource Primary}"
-                    Padding="16,14"
-                    StrokeShape="RoundRectangle 16">
-                <VerticalStackLayout Spacing="8">
-                    <Label Text="{Binding SessionName}"
-                           FontSize="14"
-                           FontFamily="OpenSansSemibold"
-                           HorizontalOptions="Center"
-                           TextColor="{StaticResource NightMuted}" />
-                    <Label Text="{Binding ScoreText}"
-                           FontSize="32"
-                           FontFamily="OpenSansSemibold"
-                           HorizontalOptions="Center"
-                           TextColor="{StaticResource Secondary}" />
-                    <Label Text="1 batter · 1 bowler · unlimited overs. Same player can bat or bowl again."
-                           FontSize="11"
-                           HorizontalOptions="Center"
-                           HorizontalTextAlignment="Center"
-                           TextColor="{StaticResource NightMuted}" />
-                    <Label Text="Saved on this phone. Complete + Sync to include in Nets statistics."
-                           FontSize="11"
-                           HorizontalOptions="Center"
-                           HorizontalTextAlignment="Center"
-                           TextColor="{StaticResource NightMuted}" />
-                    <Border StrokeThickness="0"
-                            BackgroundColor="{StaticResource NightRaised}"
-                            Padding="12,8"
-                            StrokeShape="RoundRectangle 12"
-                            HorizontalOptions="Center">
-                        <Label Text="{Binding DuelText}"
-                               FontSize="15"
-                               FontFamily="OpenSansSemibold"
-                               HorizontalOptions="Center"
-                               HorizontalTextAlignment="Center"
-                               TextColor="{StaticResource Secondary}"
-                               LineBreakMode="TailTruncation" />
-                    </Border>
-                </VerticalStackLayout>
-            </Border>
+    <Grid x:Name="Layout">
 
-            <Border Style="{StaticResource CardBorder}" Padding="12">
+        <!-- Score, who is on, this over, session card -->
+        <ScrollView HorizontalScrollBarVisibility="Never">
+            <VerticalStackLayout Padding="12" Spacing="12">
+
                 <Border StrokeThickness="0"
-                        BackgroundColor="{StaticResource NightCard}"
-                        Padding="12,10"
-                        StrokeShape="RoundRectangle 12">
-                    <VerticalStackLayout Spacing="6">
-                        <Label Text="{Binding ThisOverLabel}"
-                               FontSize="11"
-                               FontFamily="OpenSansSemibold"
-                               TextColor="{StaticResource Secondary}" />
-                        <ScrollView Orientation="Horizontal"
-                                    HorizontalScrollBarVisibility="Never"
-                                    VerticalScrollBarVisibility="Never">
-                            <HorizontalStackLayout Spacing="6"
-                                                   BindableLayout.ItemsSource="{Binding ThisOverBalls}"
-                                                   IsVisible="{Binding HasThisOverBalls}">
-                                <BindableLayout.ItemTemplate>
-                                    <DataTemplate x:DataType="vm:OverBallChip">
-                                        <Border StrokeThickness="0"
-                                                MinimumWidthRequest="42"
-                                                HeightRequest="32"
-                                                Padding="4,0"
-                                                BackgroundColor="{Binding Background}"
-                                                StrokeShape="RoundRectangle 16">
-                                            <Label Text="{Binding Text}"
-                                                   FontSize="11"
-                                                   FontFamily="OpenSansSemibold"
-                                                   TextColor="{Binding Foreground}"
-                                                   HorizontalOptions="Center"
-                                                   VerticalOptions="Center"
-                                                   HorizontalTextAlignment="Center"
-                                                   VerticalTextAlignment="Center" />
-                                        </Border>
-                                    </DataTemplate>
-                                </BindableLayout.ItemTemplate>
-                            </HorizontalStackLayout>
-                        </ScrollView>
-                        <Label Text="No balls yet this over"
-                               FontSize="12"
-                               TextColor="{StaticResource NightMuted}"
-                               IsVisible="{Binding ShowThisOverEmpty}" />
+                        BackgroundColor="{StaticResource Primary}"
+                        Padding="16,14"
+                        StrokeShape="RoundRectangle 20">
+                    <VerticalStackLayout Spacing="10">
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="12">
+                            <VerticalStackLayout Spacing="0">
+                                <Label Text="{Binding SessionName}"
+                                       FontSize="15"
+                                       FontFamily="OpenSansSemibold"
+                                       TextColor="White"
+                                       LineBreakMode="TailTruncation" />
+                                <Label Text="{Binding ScoreText}"
+                                       FontSize="{OnIdiom Phone=34, Default=42}"
+                                       FontFamily="OpenSansSemibold"
+                                       LineBreakMode="NoWrap"
+                                       FontAutoScalingEnabled="False"
+                                       TextColor="{StaticResource Secondary}" />
+                                <Label Text="Nets practice · 1 batter · 1 bowler"
+                                       FontSize="13"
+                                       TextColor="{StaticResource NightMuted}"
+                                       LineBreakMode="TailTruncation" />
+                            </VerticalStackLayout>
+                            <Border Grid.Column="1"
+                                    StrokeThickness="0"
+                                    BackgroundColor="{StaticResource NightRaised}"
+                                    Padding="10,6"
+                                    StrokeShape="RoundRectangle 12"
+                                    VerticalOptions="Start">
+                                <Label Text="NETS"
+                                       FontSize="11"
+                                       FontFamily="OpenSansSemibold"
+                                       CharacterSpacing="1.5"
+                                       TextColor="{StaticResource Secondary}" />
+                            </Border>
+                        </Grid>
+
+                        <Label Text="{Binding DuelText}"
+                               FontSize="13"
+                               TextColor="White"
+                               LineBreakMode="TailTruncation" />
+
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                            <Label Text="{Binding ThisOverLabel}"
+                                   FontSize="12"
+                                   VerticalOptions="Center"
+                                   TextColor="{StaticResource NightMuted}" />
+                            <Label Grid.Column="1"
+                                   Text="No balls yet this over"
+                                   FontSize="12"
+                                   VerticalOptions="Center"
+                                   TextColor="{StaticResource NightMuted}"
+                                   IsVisible="{Binding ShowThisOverEmpty}" />
+                            <ScrollView Grid.Column="1"
+                                        Orientation="Horizontal"
+                                        HeightRequest="34"
+                                        HorizontalScrollBarVisibility="Never"
+                                        IsVisible="{Binding HasThisOverBalls}">
+                                <HorizontalStackLayout Spacing="6"
+                                                       BindableLayout.ItemsSource="{Binding ThisOverBalls}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:OverBallChip">
+                                            <Border StrokeThickness="0"
+                                                    MinimumWidthRequest="32"
+                                                    HeightRequest="32"
+                                                    Padding="4,0"
+                                                    BackgroundColor="{Binding Background}"
+                                                    StrokeShape="RoundRectangle 16">
+                                                <Label Text="{Binding Text}"
+                                                       FontSize="12"
+                                                       FontFamily="OpenSansSemibold"
+                                                       TextColor="{Binding Foreground}"
+                                                       HorizontalOptions="Center"
+                                                       VerticalOptions="Center" />
+                                            </Border>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </HorizontalStackLayout>
+                            </ScrollView>
+                        </Grid>
                     </VerticalStackLayout>
                 </Border>
-            </Border>
 
-            <Border Style="{StaticResource CardBorder}" Padding="12" IsVisible="{Binding CanWrite}">
-                <VerticalStackLayout Spacing="8">
-                    <Label Text="RUNS" FontSize="11" FontFamily="OpenSansSemibold" TextColor="{StaticResource AccentText}" />
-                    <Grid ColumnDefinitions="*,*,*,*"
-                          RowDefinitions="Auto,Auto"
-                          ColumnSpacing="8"
-                          RowSpacing="8">
-                        <Button Text="0" Style="{StaticResource ScorePadButton}"
-                                Command="{Binding ScoreCommand}" CommandParameter="0" />
-                        <Button Grid.Column="1" Text="1" Style="{StaticResource ScorePadButton}"
-                                Command="{Binding ScoreCommand}" CommandParameter="1" />
-                        <Button Grid.Column="2" Text="2" Style="{StaticResource ScorePadButton}"
-                                Command="{Binding ScoreCommand}" CommandParameter="2" />
-                        <Button Grid.Column="3" Text="3" Style="{StaticResource ScorePadButton}"
-                                Command="{Binding ScoreCommand}" CommandParameter="3" />
-                        <Button Grid.Row="1" Text="4" Style="{StaticResource ScorePadButton}"
-                                BackgroundColor="#1B5E20"
-                                Command="{Binding ScoreCommand}" CommandParameter="4" />
-                        <Button Grid.Row="1" Grid.Column="1" Text="6" Style="{StaticResource ScorePadButton}"
-                                BackgroundColor="#6A1B9A"
-                                Command="{Binding ScoreCommand}" CommandParameter="6" />
-                        <Button Grid.Row="1" Grid.Column="2" Grid.ColumnSpan="2" Text="Undo"
-                                Style="{StaticResource DangerButton}"
-                                FontSize="15"
-                                MinimumHeightRequest="64"
-                                CornerRadius="14"
-                                Command="{Binding UndoCommand}" />
+                <!-- Who is batting and bowling -->
+                <Border Style="{StaticResource CardBorder}" Padding="14,10">
+                    <VerticalStackLayout Spacing="8">
+                        <Grid ColumnDefinitions="4,74,*,Auto" ColumnSpacing="10">
+                            <BoxView Color="{StaticResource Secondary}" CornerRadius="2" Margin="0,6" />
+                            <Label Grid.Column="1" Text="Batter" Style="{StaticResource EndName}" FontFamily="OpenSansSemibold" TextColor="{StaticResource AccentText}" />
+                            <Picker Grid.Column="2"
+                                    Title="Who is batting?"
+                                    FontFamily="OpenSansSemibold"
+                                    ItemsSource="{Binding Players}"
+                                    ItemDisplayBinding="{Binding DisplayName}"
+                                    SelectedItem="{Binding Batter}" />
+                            <Label Grid.Column="3" Text="{Binding BatterFigures}" Style="{StaticResource EndFigures}" />
+                        </Grid>
+
+                        <BoxView HeightRequest="1" Color="{StaticResource Outline}" />
+
+                        <Grid ColumnDefinitions="4,74,*,Auto" ColumnSpacing="10">
+                            <BoxView Color="{StaticResource AccentBlue}" CornerRadius="2" Margin="0,6" />
+                            <Label Grid.Column="1" Text="Bowler" Style="{StaticResource EndName}" />
+                            <Picker Grid.Column="2"
+                                    Title="Who is bowling?"
+                                    FontFamily="OpenSansSemibold"
+                                    ItemsSource="{Binding Players}"
+                                    ItemDisplayBinding="{Binding DisplayName}"
+                                    SelectedItem="{Binding Bowler}" />
+                            <Label Grid.Column="3" Text="{Binding BowlerFigures}" Style="{StaticResource EndFigures}" />
+                        </Grid>
+
+                        <Grid ColumnDefinitions="*,*" ColumnSpacing="8" IsVisible="{Binding CanWrite}">
+                            <Button Text="Change batter"
+                                    Style="{StaticResource TonalButton}"
+                                    Command="{Binding ChangeBatterCommand}" />
+                            <Button Grid.Column="1"
+                                    Text="Change bowler"
+                                    Style="{StaticResource TonalButton}"
+                                    Command="{Binding ChangeBowlerCommand}" />
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- Session card -->
+        <Border Stroke="{StaticResource Outline}"
+                StrokeThickness="1"
+                BackgroundColor="{StaticResource CardBackground}"
+                StrokeShape="RoundRectangle 16"
+                Padding="0">
+            <VerticalStackLayout Spacing="0">
+                <Grid ColumnDefinitions="*,Auto" Padding="14,12" BackgroundColor="{StaticResource Primary}">
+                    <Label Text="{Binding ScorecardHeaderText}"
+                           FontFamily="OpenSansSemibold"
+                           FontSize="14"
+                           TextColor="White"
+                           LineBreakMode="TailTruncation" />
+                    <Label Grid.Column="1"
+                           Text="{Binding ScorecardTotalText}"
+                           FontFamily="OpenSansSemibold"
+                           FontSize="20"
+                           VerticalOptions="Center"
+                           TextColor="{StaticResource Secondary}" />
+                </Grid>
+
+                <VerticalStackLayout Spacing="0" Padding="10,10,10,6">
+                    <Label Text="BATTING" FontSize="11" FontFamily="OpenSansSemibold"
+                           TextColor="{StaticResource AccentText}" Margin="2,0,0,6" />
+                    <Grid ColumnDefinitions="*,32,28,26,26,36,32" Padding="6,4"
+                          BackgroundColor="{StaticResource SurfaceMuted}">
+                        <Label Text="Batter" FontSize="11" FontFamily="OpenSansSemibold"
+                               TextColor="{StaticResource TextSecondary}" />
+                        <Label Grid.Column="1" Text="R" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                               TextColor="{StaticResource TextSecondary}" />
+                        <Label Grid.Column="2" Text="B" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                               TextColor="{StaticResource TextSecondary}" />
+                        <Label Grid.Column="3" Text="4s" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                               TextColor="{StaticResource TextSecondary}" />
+                        <Label Grid.Column="4" Text="6s" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                               TextColor="{StaticResource TextSecondary}" />
+                        <Label Grid.Column="5" Text="SR" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                               TextColor="{StaticResource TextSecondary}" />
+                        <Label Grid.Column="6" Text="Out" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                               TextColor="{StaticResource TextSecondary}" />
+                    </Grid>
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding BattingCard}" Spacing="0">
+                        <BindableLayout.EmptyView>
+                            <Label Text="No batting yet" Style="{StaticResource MutedLabel}" Margin="6,8" />
+                        </BindableLayout.EmptyView>
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="svc:BattingCardRow">
+                                <Grid ColumnDefinitions="*,32,28,26,26,36,32" Padding="6,8" RowDefinitions="Auto,Auto">
+                                    <Label Text="{Binding DisplayName}" FontSize="13" FontFamily="OpenSansSemibold"
+                                           LineBreakMode="TailTruncation"
+                                           TextColor="{StaticResource TextPrimary}" />
+                                    <Label Grid.Row="1" Text="{Binding StatusText}" FontSize="11"
+                                           LineBreakMode="TailTruncation"
+                                           TextColor="{StaticResource TextSecondary}" />
+                                    <Label Grid.Column="1" Grid.RowSpan="2" Text="{Binding Runs}" FontSize="14"
+                                           FontFamily="OpenSansSemibold" HorizontalTextAlignment="End" VerticalOptions="Center"
+                                           TextColor="{StaticResource TextPrimary}" />
+                                    <Label Grid.Column="2" Grid.RowSpan="2" Text="{Binding Balls}" FontSize="13"
+                                           HorizontalTextAlignment="End" VerticalOptions="Center"
+                                           TextColor="{StaticResource TextPrimary}" />
+                                    <Label Grid.Column="3" Grid.RowSpan="2" Text="{Binding Fours}" FontSize="13"
+                                           HorizontalTextAlignment="End" VerticalOptions="Center"
+                                           TextColor="{StaticResource TextPrimary}" />
+                                    <Label Grid.Column="4" Grid.RowSpan="2" Text="{Binding Sixes}" FontSize="13"
+                                           HorizontalTextAlignment="End" VerticalOptions="Center"
+                                           TextColor="{StaticResource TextPrimary}" />
+                                    <Label Grid.Column="5" Grid.RowSpan="2" Text="{Binding StrikeRateText}" FontSize="12"
+                                           HorizontalTextAlignment="End" VerticalOptions="Center"
+                                           TextColor="{StaticResource TextSecondary}" />
+                                    <Label Grid.Column="6" Grid.RowSpan="2" Text="{Binding Outs}" FontSize="13"
+                                           FontFamily="OpenSansSemibold" HorizontalTextAlignment="End" VerticalOptions="Center"
+                                           TextColor="{StaticResource TextPrimary}" />
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                    <Grid ColumnDefinitions="*,Auto" Padding="6,8,6,2">
+                        <Label Text="{Binding ExtrasText}" FontSize="12"
+                               TextColor="{StaticResource TextSecondary}" />
+                    </Grid>
+                    <Grid ColumnDefinitions="*,Auto" Padding="6,4,6,8"
+                          BackgroundColor="{StaticResource SurfaceMuted}">
+                        <Label Text="TOTAL" FontSize="13" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
+                        <Label Grid.Column="1" Text="{Binding ScorecardTotalText}" FontSize="15"
+                               FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                     </Grid>
                 </VerticalStackLayout>
-            </Border>
 
-            <Border Style="{StaticResource CardBorder}" Padding="12" IsVisible="{Binding CanWrite}">
-                <VerticalStackLayout Spacing="8">
-                    <Label Text="EXTRAS, WICKETS &amp; DROPS"
-                           FontSize="11"
-                           FontFamily="OpenSansSemibold"
-                           TextColor="{StaticResource AccentText}" />
-                    <VerticalStackLayout Spacing="2">
-                        <Label Text="Extra" FontSize="11"
-                               TextColor="{StaticResource TextSecondary}" />
-                        <Picker Title="Extra"
-                                ItemsSource="{Binding ExtraOptions}"
-                                ItemDisplayBinding="{Binding Label}"
-                                SelectedItem="{Binding SelectedExtraOption}" />
+                <VerticalStackLayout Spacing="0" Padding="10,10,10,6"
+                                     IsVisible="{Binding HasCombinedBattingCard}">
+                    <Label Text="COMBINED BATTING" FontSize="11" FontFamily="OpenSansSemibold"
+                           TextColor="{StaticResource AccentText}" Margin="2,0,0,6" />
+                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding CombinedBattingCard}" Spacing="0">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="svc:BattingCardRow">
+                                <Grid ColumnDefinitions="*,Auto" Padding="6,8">
+                                    <Label Text="{Binding DisplayName}" FontSize="13" FontFamily="OpenSansSemibold"
+                                           LineBreakMode="TailTruncation" VerticalOptions="Center"
+                                           TextColor="{StaticResource TextPrimary}" />
+                                    <Label Grid.Column="1" Text="{Binding CombinedLineText}" FontSize="12"
+                                           HorizontalTextAlignment="End" VerticalOptions="Center"
+                                           TextColor="{StaticResource TextSecondary}" />
+                                </Grid>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
                     </VerticalStackLayout>
-                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10">
-                        <Border StrokeThickness="0"
-                                BackgroundColor="{StaticResource SurfaceMuted}"
-                                Padding="8,4"
-                                StrokeShape="RoundRectangle 12"
-                                VerticalOptions="Center">
-                            <HorizontalStackLayout Spacing="4" jpl:ToggleOnTap.Enable="True">
-                                <CheckBox IsChecked="{Binding IsWicket}" VerticalOptions="Center" />
-                                <Label Text="Wicket" VerticalOptions="Center" FontFamily="OpenSansSemibold" FontSize="13" />
-                            </HorizontalStackLayout>
-                        </Border>
-                        <VerticalStackLayout Grid.Column="1" Spacing="2" IsEnabled="{Binding IsWicket}">
-                            <Label Text="Dismissal" FontSize="11"
-                                   TextColor="{StaticResource TextSecondary}" />
-                            <Picker Title="Wicket type"
-                                    ItemsSource="{Binding WicketOptions}"
-                                    ItemDisplayBinding="{Binding Label}"
-                                    SelectedItem="{Binding SelectedWicketOption}"
-                                    IsEnabled="{Binding IsWicket}" />
+                </VerticalStackLayout>
+
+                <VerticalStackLayout Spacing="0" Padding="10,4,10,12">
+                    <Label Text="BOWLING" FontSize="11" FontFamily="OpenSansSemibold"
+                           TextColor="{StaticResource AccentText}" Margin="2,4,0,6" />
+                    <ScrollView Orientation="Horizontal"
+                                HorizontalScrollBarVisibility="Never"
+                                VerticalScrollBarVisibility="Never">
+                        <VerticalStackLayout Spacing="0">
+                            <Grid ColumnDefinitions="120,36,28,32,28,32,32,32,32,40" Padding="6,4"
+                                  BackgroundColor="{StaticResource SurfaceMuted}">
+                                <Label Text="Bowler" FontSize="11" FontFamily="OpenSansSemibold"
+                                       TextColor="{StaticResource TextSecondary}" />
+                                <Label Grid.Column="1" Text="O" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                                       TextColor="{StaticResource TextSecondary}" />
+                                <Label Grid.Column="2" Text="M" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                                       TextColor="{StaticResource TextSecondary}" />
+                                <Label Grid.Column="3" Text="R" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                                       TextColor="{StaticResource TextSecondary}" />
+                                <Label Grid.Column="4" Text="W" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                                       TextColor="{StaticResource TextSecondary}" />
+                                <Label Grid.Column="5" Text="Wd" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                                       TextColor="{StaticResource TextSecondary}" />
+                                <Label Grid.Column="6" Text="NB" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                                       TextColor="{StaticResource TextSecondary}" />
+                                <Label Grid.Column="7" Text="Bye" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                                       TextColor="{StaticResource TextSecondary}" />
+                                <Label Grid.Column="8" Text="LB" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                                       TextColor="{StaticResource TextSecondary}" />
+                                <Label Grid.Column="9" Text="Econ" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
+                                       TextColor="{StaticResource TextSecondary}" />
+                            </Grid>
+                            <VerticalStackLayout BindableLayout.ItemsSource="{Binding BowlingCard}" Spacing="0">
+                                <BindableLayout.EmptyView>
+                                    <Label Text="No bowling yet" Style="{StaticResource MutedLabel}" Margin="6,8" />
+                                </BindableLayout.EmptyView>
+                                <BindableLayout.ItemTemplate>
+                                    <DataTemplate x:DataType="svc:BowlingCardRow">
+                                        <Grid ColumnDefinitions="120,36,28,32,28,32,32,32,32,40" Padding="6,8">
+                                            <Label Text="{Binding DisplayName}" FontSize="13" FontFamily="OpenSansSemibold"
+                                                   LineBreakMode="TailTruncation" VerticalOptions="Center"
+                                                   TextColor="{StaticResource TextPrimary}" />
+                                            <Label Grid.Column="1" Text="{Binding OversText}" FontSize="13"
+                                                   HorizontalTextAlignment="End" VerticalOptions="Center"
+                                                   TextColor="{StaticResource TextPrimary}" />
+                                            <Label Grid.Column="2" Text="{Binding Maidens}" FontSize="13"
+                                                   HorizontalTextAlignment="End" VerticalOptions="Center"
+                                                   TextColor="{StaticResource TextPrimary}" />
+                                            <Label Grid.Column="3" Text="{Binding RunsConceded}" FontSize="13"
+                                                   HorizontalTextAlignment="End" VerticalOptions="Center"
+                                                   TextColor="{StaticResource TextPrimary}" />
+                                            <Label Grid.Column="4" Text="{Binding Wickets}" FontSize="13"
+                                                   HorizontalTextAlignment="End" VerticalOptions="Center"
+                                                   TextColor="{StaticResource TextPrimary}" />
+                                            <Label Grid.Column="5" Text="{Binding Wides}" FontSize="13"
+                                                   HorizontalTextAlignment="End" VerticalOptions="Center"
+                                                   TextColor="{StaticResource TextPrimary}" />
+                                            <Label Grid.Column="6" Text="{Binding NoBalls}" FontSize="13"
+                                                   HorizontalTextAlignment="End" VerticalOptions="Center"
+                                                   TextColor="{StaticResource TextPrimary}" />
+                                            <Label Grid.Column="7" Text="{Binding Byes}" FontSize="13"
+                                                   HorizontalTextAlignment="End" VerticalOptions="Center"
+                                                   TextColor="{StaticResource TextPrimary}" />
+                                            <Label Grid.Column="8" Text="{Binding LegByes}" FontSize="13"
+                                                   HorizontalTextAlignment="End" VerticalOptions="Center"
+                                                   TextColor="{StaticResource TextPrimary}" />
+                                            <Label Grid.Column="9" Text="{Binding EconomyText}" FontSize="12"
+                                                   HorizontalTextAlignment="End" VerticalOptions="Center"
+                                                   TextColor="{StaticResource TextSecondary}" />
+                                        </Grid>
+                                    </DataTemplate>
+                                </BindableLayout.ItemTemplate>
+                            </VerticalStackLayout>
                         </VerticalStackLayout>
+                    </ScrollView>
+                </VerticalStackLayout>
+            </VerticalStackLayout>
+        </Border>
+
+                <Button Text="Complete session + Sync"
+                        Style="{StaticResource GoldButton}"
+                        Command="{Binding CompleteCommand}"
+                        IsVisible="{Binding CanWrite}" />
+                <Label Text="Same player can bat or bowl again. Saved on this phone; Complete + Sync adds it to Nets statistics."
+                       Style="{StaticResource CaptionLabel}"
+                       HorizontalTextAlignment="Center" />
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- Ball pad -->
+        <Border x:Name="PadPanel"
+                Stroke="{StaticResource Outline}"
+                StrokeThickness="1"
+                BackgroundColor="{StaticResource CardBackground}"
+                StrokeShape="Rectangle"
+                Padding="0"
+                IsVisible="{Binding CanWrite}">
+            <ScrollView x:Name="PadScroll" HorizontalScrollBarVisibility="Never">
+                <VerticalStackLayout Padding="12,10,12,12" Spacing="8">
+                    <Label Text="{Binding ErrorMessage}" Style="{StaticResource ErrorLabel}" FontFamily="OpenSansSemibold">
+                        <Label.Triggers>
+                            <Trigger TargetType="Label" Property="Text" Value="{x:Null}">
+                                <Setter Property="IsVisible" Value="False" />
+                            </Trigger>
+                        </Label.Triggers>
+                    </Label>
+                    <Label Text="{Binding PadHint}" Style="{StaticResource MutedLabel}" />
+
+                    <ctrl:ChipGrid Options="Wide|No ball|Bye|Leg bye"
+                                   Columns="4"
+                                   AllowNone="True"
+                                   SelectedColor="#1D5FD0"
+                                   SelectedIndex="{Binding ExtraIndex}" />
+
+                    <Grid ColumnDefinitions="*,*,*" ColumnSpacing="8">
+                        <Button Text="Wicket" Style="{StaticResource BallToggle}" Command="{Binding ToggleWicketCommand}">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsWicket}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="#CF2F27" />
+                                    <Setter Property="TextColor" Value="White" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                        <Button Grid.Column="1" Text="Dropped" Style="{StaticResource BallToggle}" Command="{Binding ToggleDroppedCatchCommand}">
+                            <Button.Triggers>
+                                <DataTrigger TargetType="Button" Binding="{Binding IsDroppedCatch}" Value="True">
+                                    <Setter Property="BackgroundColor" Value="#CF2F27" />
+                                    <Setter Property="TextColor" Value="White" />
+                                </DataTrigger>
+                            </Button.Triggers>
+                        </Button>
+                        <Button Grid.Column="2"
+                                Text="↶ Undo ball"
+                                Style="{StaticResource TonalButton}"
+                                CornerRadius="12"
+                                Padding="4,0"
+                                HeightRequest="44"
+                                Command="{Binding UndoCommand}" />
                     </Grid>
-                    <Border StrokeThickness="0"
-                            BackgroundColor="{StaticResource SurfaceMuted}"
-                            Padding="8,4"
-                            StrokeShape="RoundRectangle 12"
-                            HorizontalOptions="Start">
-                        <HorizontalStackLayout Spacing="4" jpl:ToggleOnTap.Enable="True">
-                            <CheckBox IsChecked="{Binding IsDroppedCatch}" VerticalOptions="Center" />
-                            <Label Text="Drop catch" VerticalOptions="Center" FontFamily="OpenSansSemibold" FontSize="13" />
-                        </HorizontalStackLayout>
-                    </Border>
-                    <VerticalStackLayout Spacing="2" IsVisible="{Binding NeedsFielder}">
-                        <Label Text="Fielder" FontSize="11"
-                               TextColor="{StaticResource TextSecondary}" />
-                        <Picker Title="Fielder (catch / drop / run-out / stumped)"
+
+                    <ctrl:ChipGrid IsVisible="{Binding IsWicket}"
+                                   Options="Bowled|Caught|LBW|Run out|Stumped|Hit wicket"
+                                   Columns="3"
+                                   SelectedColor="#CF2F27"
+                                   SelectedIndex="{Binding WicketIndex}" />
+                    <Grid ColumnDefinitions="74,*" ColumnSpacing="8" IsVisible="{Binding NeedsFielder}">
+                        <Label Text="Fielder" Style="{StaticResource EndName}" />
+                        <Picker Grid.Column="1"
+                                Title="Fielder"
                                 ItemsSource="{Binding Players}"
                                 ItemDisplayBinding="{Binding DisplayName}"
                                 SelectedItem="{Binding Fielder}" />
-                    </VerticalStackLayout>
-                </VerticalStackLayout>
-            </Border>
-
-            <Border Style="{StaticResource CardBorder}" Padding="12">
-                <VerticalStackLayout Spacing="8">
-                    <Label Text="ON FIELD" FontSize="11" FontFamily="OpenSansSemibold" TextColor="{StaticResource AccentText}" />
-                    <Grid ColumnDefinitions="76,*" ColumnSpacing="8" RowDefinitions="Auto,Auto" RowSpacing="8">
-                        <Label Text="Batter"
-                               FontSize="12"
-                               FontFamily="OpenSansSemibold"
-                               VerticalOptions="Center"
-                               TextColor="{StaticResource AccentText}" />
-                        <Picker Grid.Column="1"
-                                Title="Batter"
-                                ItemsSource="{Binding Players}"
-                                ItemDisplayBinding="{Binding DisplayName}"
-                                SelectedItem="{Binding Batter}" />
-                        <Label Grid.Row="1"
-                               Text="Bowler"
-                               FontSize="12"
-                               FontFamily="OpenSansSemibold"
-                               VerticalOptions="Center"
-                               TextColor="{StaticResource TextPrimary}" />
-                        <Picker Grid.Row="1" Grid.Column="1"
-                                Title="Bowler"
-                                ItemsSource="{Binding Players}"
-                                ItemDisplayBinding="{Binding DisplayName}"
-                                SelectedItem="{Binding Bowler}" />
-                    </Grid>
-                    <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
-                        <Button Text="Change batter"
-                                Style="{StaticResource GhostButton}"
-                                Command="{Binding ChangeBatterCommand}"
-                                IsVisible="{Binding CanWrite}" />
-                        <Button Grid.Column="1"
-                                Text="Change bowler"
-                                Style="{StaticResource GhostButton}"
-                                Command="{Binding ChangeBowlerCommand}"
-                                IsVisible="{Binding CanWrite}" />
-                    </Grid>
-                </VerticalStackLayout>
-            </Border>
-
-            <Border Stroke="{StaticResource Outline}"
-                    StrokeThickness="1"
-                    BackgroundColor="{StaticResource CardBackground}"
-                    StrokeShape="RoundRectangle 16"
-                    Padding="0">
-                <VerticalStackLayout Spacing="0">
-                    <Grid ColumnDefinitions="*,Auto" Padding="14,12" BackgroundColor="{StaticResource Primary}">
-                        <Label Text="{Binding ScorecardHeaderText}"
-                               FontFamily="OpenSansSemibold"
-                               FontSize="14"
-                               TextColor="White"
-                               LineBreakMode="TailTruncation" />
-                        <Label Grid.Column="1"
-                               Text="{Binding ScorecardTotalText}"
-                               FontFamily="OpenSansSemibold"
-                               FontSize="20"
-                               VerticalOptions="Center"
-                               TextColor="{StaticResource Secondary}" />
                     </Grid>
 
-                    <VerticalStackLayout Spacing="0" Padding="10,10,10,6">
-                        <Label Text="BATTING" FontSize="11" FontFamily="OpenSansSemibold"
-                               TextColor="{StaticResource AccentText}" Margin="2,0,0,6" />
-                        <Grid ColumnDefinitions="*,32,28,26,26,36,32" Padding="6,4"
-                              BackgroundColor="{StaticResource SurfaceMuted}">
-                            <Label Text="Batter" FontSize="11" FontFamily="OpenSansSemibold"
-                                   TextColor="{StaticResource TextSecondary}" />
-                            <Label Grid.Column="1" Text="R" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                   TextColor="{StaticResource TextSecondary}" />
-                            <Label Grid.Column="2" Text="B" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                   TextColor="{StaticResource TextSecondary}" />
-                            <Label Grid.Column="3" Text="4s" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                   TextColor="{StaticResource TextSecondary}" />
-                            <Label Grid.Column="4" Text="6s" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                   TextColor="{StaticResource TextSecondary}" />
-                            <Label Grid.Column="5" Text="SR" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                   TextColor="{StaticResource TextSecondary}" />
-                            <Label Grid.Column="6" Text="Out" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                   TextColor="{StaticResource TextSecondary}" />
-                        </Grid>
-                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding BattingCard}" Spacing="0">
-                            <BindableLayout.EmptyView>
-                                <Label Text="No batting yet" Style="{StaticResource MutedLabel}" Margin="6,8" />
-                            </BindableLayout.EmptyView>
-                            <BindableLayout.ItemTemplate>
-                                <DataTemplate x:DataType="svc:BattingCardRow">
-                                    <Grid ColumnDefinitions="*,32,28,26,26,36,32" Padding="6,8" RowDefinitions="Auto,Auto">
-                                        <Label Text="{Binding DisplayName}" FontSize="13" FontFamily="OpenSansSemibold"
-                                               LineBreakMode="TailTruncation"
-                                               TextColor="{StaticResource TextPrimary}" />
-                                        <Label Grid.Row="1" Text="{Binding StatusText}" FontSize="11"
-                                               LineBreakMode="TailTruncation"
-                                               TextColor="{StaticResource TextSecondary}" />
-                                        <Label Grid.Column="1" Grid.RowSpan="2" Text="{Binding Runs}" FontSize="14"
-                                               FontFamily="OpenSansSemibold" HorizontalTextAlignment="End" VerticalOptions="Center"
-                                               TextColor="{StaticResource TextPrimary}" />
-                                        <Label Grid.Column="2" Grid.RowSpan="2" Text="{Binding Balls}" FontSize="13"
-                                               HorizontalTextAlignment="End" VerticalOptions="Center"
-                                               TextColor="{StaticResource TextPrimary}" />
-                                        <Label Grid.Column="3" Grid.RowSpan="2" Text="{Binding Fours}" FontSize="13"
-                                               HorizontalTextAlignment="End" VerticalOptions="Center"
-                                               TextColor="{StaticResource TextPrimary}" />
-                                        <Label Grid.Column="4" Grid.RowSpan="2" Text="{Binding Sixes}" FontSize="13"
-                                               HorizontalTextAlignment="End" VerticalOptions="Center"
-                                               TextColor="{StaticResource TextPrimary}" />
-                                        <Label Grid.Column="5" Grid.RowSpan="2" Text="{Binding StrikeRateText}" FontSize="12"
-                                               HorizontalTextAlignment="End" VerticalOptions="Center"
-                                               TextColor="{StaticResource TextSecondary}" />
-                                        <Label Grid.Column="6" Grid.RowSpan="2" Text="{Binding Outs}" FontSize="13"
-                                               FontFamily="OpenSansSemibold" HorizontalTextAlignment="End" VerticalOptions="Center"
-                                               TextColor="{StaticResource TextPrimary}" />
-                                    </Grid>
-                                </DataTemplate>
-                            </BindableLayout.ItemTemplate>
-                        </VerticalStackLayout>
-                        <Grid ColumnDefinitions="*,Auto" Padding="6,8,6,2">
-                            <Label Text="{Binding ExtrasText}" FontSize="12"
-                                   TextColor="{StaticResource TextSecondary}" />
-                        </Grid>
-                        <Grid ColumnDefinitions="*,Auto" Padding="6,4,6,8"
-                              BackgroundColor="{StaticResource SurfaceMuted}">
-                            <Label Text="TOTAL" FontSize="13" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
-                            <Label Grid.Column="1" Text="{Binding ScorecardTotalText}" FontSize="15"
-                                   FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
-                        </Grid>
-                    </VerticalStackLayout>
-
-                    <VerticalStackLayout Spacing="0" Padding="10,10,10,6"
-                                         IsVisible="{Binding HasCombinedBattingCard}">
-                        <Label Text="COMBINED BATTING" FontSize="11" FontFamily="OpenSansSemibold"
-                               TextColor="{StaticResource AccentText}" Margin="2,0,0,6" />
-                        <VerticalStackLayout BindableLayout.ItemsSource="{Binding CombinedBattingCard}" Spacing="0">
-                            <BindableLayout.ItemTemplate>
-                                <DataTemplate x:DataType="svc:BattingCardRow">
-                                    <Grid ColumnDefinitions="*,Auto" Padding="6,8">
-                                        <Label Text="{Binding DisplayName}" FontSize="13" FontFamily="OpenSansSemibold"
-                                               LineBreakMode="TailTruncation" VerticalOptions="Center"
-                                               TextColor="{StaticResource TextPrimary}" />
-                                        <Label Grid.Column="1" Text="{Binding CombinedLineText}" FontSize="12"
-                                               HorizontalTextAlignment="End" VerticalOptions="Center"
-                                               TextColor="{StaticResource TextSecondary}" />
-                                    </Grid>
-                                </DataTemplate>
-                            </BindableLayout.ItemTemplate>
-                        </VerticalStackLayout>
-                    </VerticalStackLayout>
-
-                    <VerticalStackLayout Spacing="0" Padding="10,4,10,12">
-                        <Label Text="BOWLING" FontSize="11" FontFamily="OpenSansSemibold"
-                               TextColor="{StaticResource AccentText}" Margin="2,4,0,6" />
-                        <ScrollView Orientation="Horizontal"
-                                    HorizontalScrollBarVisibility="Never"
-                                    VerticalScrollBarVisibility="Never">
-                            <VerticalStackLayout Spacing="0">
-                                <Grid ColumnDefinitions="120,36,28,32,28,32,32,32,32,40" Padding="6,4"
-                                      BackgroundColor="{StaticResource SurfaceMuted}">
-                                    <Label Text="Bowler" FontSize="11" FontFamily="OpenSansSemibold"
-                                           TextColor="{StaticResource TextSecondary}" />
-                                    <Label Grid.Column="1" Text="O" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                           TextColor="{StaticResource TextSecondary}" />
-                                    <Label Grid.Column="2" Text="M" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                           TextColor="{StaticResource TextSecondary}" />
-                                    <Label Grid.Column="3" Text="R" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                           TextColor="{StaticResource TextSecondary}" />
-                                    <Label Grid.Column="4" Text="W" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                           TextColor="{StaticResource TextSecondary}" />
-                                    <Label Grid.Column="5" Text="Wd" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                           TextColor="{StaticResource TextSecondary}" />
-                                    <Label Grid.Column="6" Text="NB" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                           TextColor="{StaticResource TextSecondary}" />
-                                    <Label Grid.Column="7" Text="Bye" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                           TextColor="{StaticResource TextSecondary}" />
-                                    <Label Grid.Column="8" Text="LB" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                           TextColor="{StaticResource TextSecondary}" />
-                                    <Label Grid.Column="9" Text="Econ" FontSize="11" FontFamily="OpenSansSemibold" HorizontalTextAlignment="End"
-                                           TextColor="{StaticResource TextSecondary}" />
-                                </Grid>
-                                <VerticalStackLayout BindableLayout.ItemsSource="{Binding BowlingCard}" Spacing="0">
-                                    <BindableLayout.EmptyView>
-                                        <Label Text="No bowling yet" Style="{StaticResource MutedLabel}" Margin="6,8" />
-                                    </BindableLayout.EmptyView>
-                                    <BindableLayout.ItemTemplate>
-                                        <DataTemplate x:DataType="svc:BowlingCardRow">
-                                            <Grid ColumnDefinitions="120,36,28,32,28,32,32,32,32,40" Padding="6,8">
-                                                <Label Text="{Binding DisplayName}" FontSize="13" FontFamily="OpenSansSemibold"
-                                                       LineBreakMode="TailTruncation" VerticalOptions="Center"
-                                                       TextColor="{StaticResource TextPrimary}" />
-                                                <Label Grid.Column="1" Text="{Binding OversText}" FontSize="13"
-                                                       HorizontalTextAlignment="End" VerticalOptions="Center"
-                                                       TextColor="{StaticResource TextPrimary}" />
-                                                <Label Grid.Column="2" Text="{Binding Maidens}" FontSize="13"
-                                                       HorizontalTextAlignment="End" VerticalOptions="Center"
-                                                       TextColor="{StaticResource TextPrimary}" />
-                                                <Label Grid.Column="3" Text="{Binding RunsConceded}" FontSize="13"
-                                                       HorizontalTextAlignment="End" VerticalOptions="Center"
-                                                       TextColor="{StaticResource TextPrimary}" />
-                                                <Label Grid.Column="4" Text="{Binding Wickets}" FontSize="13"
-                                                       HorizontalTextAlignment="End" VerticalOptions="Center"
-                                                       TextColor="{StaticResource TextPrimary}" />
-                                                <Label Grid.Column="5" Text="{Binding Wides}" FontSize="13"
-                                                       HorizontalTextAlignment="End" VerticalOptions="Center"
-                                                       TextColor="{StaticResource TextPrimary}" />
-                                                <Label Grid.Column="6" Text="{Binding NoBalls}" FontSize="13"
-                                                       HorizontalTextAlignment="End" VerticalOptions="Center"
-                                                       TextColor="{StaticResource TextPrimary}" />
-                                                <Label Grid.Column="7" Text="{Binding Byes}" FontSize="13"
-                                                       HorizontalTextAlignment="End" VerticalOptions="Center"
-                                                       TextColor="{StaticResource TextPrimary}" />
-                                                <Label Grid.Column="8" Text="{Binding LegByes}" FontSize="13"
-                                                       HorizontalTextAlignment="End" VerticalOptions="Center"
-                                                       TextColor="{StaticResource TextPrimary}" />
-                                                <Label Grid.Column="9" Text="{Binding EconomyText}" FontSize="12"
-                                                       HorizontalTextAlignment="End" VerticalOptions="Center"
-                                                       TextColor="{StaticResource TextSecondary}" />
-                                            </Grid>
-                                        </DataTemplate>
-                                    </BindableLayout.ItemTemplate>
-                                </VerticalStackLayout>
-                            </VerticalStackLayout>
-                        </ScrollView>
-                    </VerticalStackLayout>
+                    <Grid ColumnDefinitions="*,*,*"
+                          RowDefinitions="Auto,Auto"
+                          ColumnSpacing="8"
+                          RowSpacing="8">
+                        <Button Text="0" Style="{StaticResource RunButton}" Command="{Binding ScoreCommand}" CommandParameter="0" />
+                        <Button Grid.Column="1" Text="1" Style="{StaticResource RunButton}" Command="{Binding ScoreCommand}" CommandParameter="1" />
+                        <Button Grid.Column="2" Text="2" Style="{StaticResource RunButton}" Command="{Binding ScoreCommand}" CommandParameter="2" />
+                        <Button Grid.Row="1" Text="3" Style="{StaticResource RunButton}" Command="{Binding ScoreCommand}" CommandParameter="3" />
+                        <Button Grid.Row="1" Grid.Column="1" Text="4" Style="{StaticResource RunButton}" BackgroundColor="#1B5E20" Command="{Binding ScoreCommand}" CommandParameter="4" />
+                        <Button Grid.Row="1" Grid.Column="2" Text="6" Style="{StaticResource RunButton}" BackgroundColor="#6A1B9A" Command="{Binding ScoreCommand}" CommandParameter="6" />
+                    </Grid>
                 </VerticalStackLayout>
-            </Border>
-
-            <Button Text="Complete session + Sync"
-                    Style="{StaticResource GoldButton}"
-                    Command="{Binding CompleteCommand}"
-                    IsVisible="{Binding CanWrite}" />
-            <Label Text="{Binding ErrorMessage}" TextColor="{StaticResource Danger}" FontSize="12" />
-        </VerticalStackLayout>
-    </ScrollView>
+            </ScrollView>
+        </Border>
+    </Grid>
 </ContentPage>
