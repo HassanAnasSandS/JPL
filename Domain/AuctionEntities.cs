@@ -159,6 +159,9 @@ public sealed class Auction : ILeagueScoped
     public List<string> UpdateAdminUsernames { get; set; } = new();
     [NotMapped]
     public List<AuctionCaptainClaim> Claims { get; set; } = new();
+    /// <summary>Creator ended it by hand (e.g. leftover players will not be picked). Packed in Notes as a trailing "DONE".</summary>
+    [NotMapped]
+    public bool IsManuallyCompleted { get; set; }
 
     public ICollection<AuctionCaptain> Captains { get; set; } = new List<AuctionCaptain>();
     public ICollection<AuctionLot> Lots { get; set; } = new List<AuctionLot>();
@@ -297,7 +300,8 @@ public static class AuctionRules
     }
 
     public static bool IsComplete(Auction a)
-        => a.Captains.Count >= 2
+        => a.IsManuallyCompleted
+           || a.Captains.Count >= 2
             && a.Lots.Count > 0
             && (a.CurrentRound is null || IsSettledBlindRound(a))
             && CurrentPickCaptainId(a) is null;

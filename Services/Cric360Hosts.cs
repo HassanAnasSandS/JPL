@@ -6,5 +6,5 @@ namespace JPL.Services;
 public static class Cric360Hosts
 {
     /// <summary>JPL.Api — login, users, leagues, matches, venues, live. Reverse proxy → :5025.</summary>
-    public const string LeagueApi = "https://jpl.shoptick.shop/";
+    public const string LeagueApi = "https://cric360.shoptick.shop/";
 }

@@ -271,34 +271,6 @@ public partial class MatchesViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SyncAsync(MatchListItem? match)
-    {
-        if (match is null || !match.NeedsSync)
-            return;
-
-        try
-        {
-            IsBusy = true;
-            ErrorMessage = null;
-            await _sync.FlushMatchAsync(match.Id).ConfigureAwait(true);
-            await LoadAsync().ConfigureAwait(true);
-            await Shell.Current.DisplayAlert("Sync", "Match synced.", "OK").ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = NetworkUi.IsNetworkFailure(ex)
-                ? "Offline — cannot sync right now."
-                : ex.Message;
-            if (NetworkUi.IsNetworkFailure(ex))
-                await NetworkUi.ShowOfflinePopupAsync(ex).ConfigureAwait(true);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    [RelayCommand]
     private async Task DeleteAsync(MatchListItem? match)
     {
         if (!CanWrite || match is null)

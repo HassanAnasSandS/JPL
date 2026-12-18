@@ -11,7 +11,41 @@ public sealed record ApiLoginResult(
     Guid? LeagueId = null,
     bool NeedsLeaguePicker = false,
     string? WhatsAppNumber = null,
-    string? LeagueName = null);
+    string? LeagueName = null,
+    ApiSubscriptionStatus? Subscription = null);
+
+/// <summary>League subscription state from the API (see LeagueSubscriptionState for the rules).</summary>
+public sealed record ApiSubscriptionStatus(
+    string Phase,
+    DateOnly TrialEndsOn,
+    DateOnly? PaidThrough,
+    DateOnly ExpiresOn,
+    DateOnly GraceEndsOn,
+    int DaysLeft,
+    bool IsReadOnly,
+    bool ShowWarning,
+    string Message);
+
+public sealed record ApiSubscriptionPayment(
+    Guid Id,
+    decimal Amount,
+    string Currency,
+    DateOnly PaidOn,
+    string Method,
+    string? Reference,
+    string? Notes,
+    int Years,
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    DateTime RecordedAt,
+    bool IsVoided,
+    string? VoidReason);
+
+public sealed record ApiLeagueSubscriptionDetail(
+    Guid LeagueId,
+    string LeagueName,
+    ApiSubscriptionStatus Status,
+    IReadOnlyList<ApiSubscriptionPayment> Payments);
 
 public sealed record ApiLeagueDto(
     Guid Id,
@@ -33,7 +67,8 @@ public sealed record ApiLeagueAdminDto(
     int AdminCount = 0,
     int UserCount = 0,
     int LiveMatchCount = 0,
-    int LiveNetsCount = 0);
+    int LiveNetsCount = 0,
+    ApiSubscriptionStatus? Subscription = null);
 
 public sealed record ApiUserDto(
     Guid Id,
@@ -530,17 +565,23 @@ public sealed class ApiSeriesStandingDto
 }
 
 /// <summary>
-/// JPL.Api only (jpl.shoptick.shop → :5025).
+/// JPL.Api only (cric360.shoptick.shop → :5025).
 /// Login, league users, leagues, matches, venues, live hub.
 /// Never send grounds catalog or ground-booking traffic here.
 /// Live scoring (matches + nets) uses local SQLite + outbox sync on complete — never POST create.
 /// </summary>
+public sealed record ApiLeagueRegistered(Guid LeagueId, string LeagueName, string Username);
+
 public interface IApiClient
 {
     Task<bool> PingAsync(CancellationToken ct = default);
     Task<ApiLoginResult?> LoginAsync(string username, string password, CancellationToken ct = default);
+    /// <summary>Public sign-up: creates a league and its League Admin.</summary>
+    Task<ApiLeagueRegistered> RegisterLeagueAsync(object body, CancellationToken ct = default);
     /// <summary>Validates current Bearer session; inactive/deleted account → SessionExpiredException.</summary>
     Task<ApiLoginResult?> GetMeAsync(CancellationToken ct = default);
+    /// <summary>Ends the given session on the server (best effort).</summary>
+    Task LogoutAsync(string token, CancellationToken ct = default);
 
     Task<IReadOnlyList<ApiUserDto>> GetUsersAsync(CancellationToken ct = default);
     Task<ApiPagedResult<ApiUserDto>> GetUsersPageAsync(
@@ -553,7 +594,8 @@ public interface IApiClient
 
     Task<IReadOnlyList<ApiPlayerDto>> GetPlayersAsync(CancellationToken ct = default);
     Task<ApiPagedResult<ApiPlayerDto>> GetPlayersPageAsync(
-        int skip, string? q = null, string? status = null, CancellationToken ct = default);
+        int skip, string? q = null, string? status = null, string? role = null, string? hand = null,
+        CancellationToken ct = default);
     Task<ApiPlayerDto?> GetPlayerAsync(Guid id, CancellationToken ct = default);
     Task<ApiPlayerDto> CreatePlayerAsync(object body, CancellationToken ct = default);
     Task<ApiPlayerDto> UpdatePlayerAsync(Guid id, object body, CancellationToken ct = default);
@@ -748,6 +790,7 @@ public interface IApiClient
 
     Task<IReadOnlyList<ApiAuctionDto>> GetAuctionsAsync(CancellationToken ct = default);
     Task<ApiPagedResult<ApiAuctionDto>> GetAuctionsPageAsync(int skip, string? q = null, CancellationToken ct = default);
+    Task<ApiAuctionDto?> GetAuctionAsync(Guid id, CancellationToken ct = default);
     Task<ApiAuctionDto> CreateAuctionAsync(object body, CancellationToken ct = default);
     Task<ApiAuctionDto> UpdateAuctionAsync(Guid id, object body, CancellationToken ct = default);
     Task DeleteAuctionAsync(Guid id, CancellationToken ct = default);
@@ -804,6 +847,10 @@ public interface IApiClient
     Task<ApiLeagueAdminDto> CreateManagedLeagueAsync(object body, CancellationToken ct = default);
     Task<ApiLeagueAdminDto> UpdateManagedLeagueAsync(Guid id, object body, CancellationToken ct = default);
     Task<ApiLeagueAdminDto> SetLeagueActiveAsync(Guid id, bool isActive, CancellationToken ct = default);
+    Task<ApiLeagueSubscriptionDetail> GetLeagueSubscriptionAsync(Guid leagueId, CancellationToken ct = default);
+    Task<ApiLeagueSubscriptionDetail> AddLeagueSubscriptionPaymentAsync(Guid leagueId, object body, CancellationToken ct = default);
+    Task<ApiLeagueSubscriptionDetail> VoidLeagueSubscriptionPaymentAsync(Guid leagueId, Guid paymentId, string reason, CancellationToken ct = default);
+    Task<ApiLeagueSubscriptionDetail> SetLeagueTrialEndAsync(Guid leagueId, DateOnly trialEndsOn, CancellationToken ct = default);
 }
 
 public sealed class ApiClient : IApiClient
@@ -861,8 +908,10 @@ public sealed class ApiClient : IApiClient
                     .ConfigureAwait(false);
             }
 
-            if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+            if (response.StatusCode is System.Net.HttpStatusCode.Unauthorized
+                or System.Net.HttpStatusCode.TooManyRequests)
             {
+                // 429 = too many wrong attempts; show the server's "try again in N minutes".
                 var body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 if (AuthMessages.TryFromApiBody(body, out var authError))
                     throw authError;
@@ -872,6 +921,44 @@ public sealed class ApiClient : IApiClient
             await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
             return null;
         }, ct);
+
+    public Task<ApiLeagueRegistered> RegisterLeagueAsync(object body, CancellationToken ct = default)
+        => RunAsync(async http =>
+        {
+            using var response = await http.PostAsJsonAsync("api/public/leagues/register", body, JsonOptions, ct)
+                .ConfigureAwait(false);
+            if (response.StatusCode is System.Net.HttpStatusCode.NotFound or System.Net.HttpStatusCode.MethodNotAllowed)
+                throw new InvalidOperationException("League registration is not available on the server yet.");
+            if (!response.IsSuccessStatusCode && (int)response.StatusCode is not (502 or 503 or 504))
+            {
+                // The server's own sentence ("Username is already taken"), without the "API 409:" prefix.
+                var text = (await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false)).Trim();
+                if (text.StartsWith('"'))
+                    text = System.Text.Json.JsonSerializer.Deserialize<string>(text) ?? string.Empty;
+                throw new InvalidOperationException(
+                    text.Length is 0 or > 300 || text[0] is '{' or '<'
+                        ? "Your league could not be registered. Please try again."
+                        : text);
+            }
+            await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+            return await response.Content.ReadFromJsonAsync<ApiLeagueRegistered>(JsonOptions, ct).ConfigureAwait(false)
+                   ?? throw new InvalidDataException("The server did not confirm the registration.");
+        }, ct);
+
+    public async Task LogoutAsync(string token, CancellationToken ct = default)
+    {
+        try
+        {
+            var http = _httpClientFactory.CreateClient(ApiOptions.HttpClientName);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "api/auth/logout");
+            request.Headers.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
+            using var response = await http.SendAsync(request, ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            /* offline / old server — the session simply expires on its own */
+        }
+    }
 
     public Task<ApiLoginResult?> GetMeAsync(CancellationToken ct = default)
         => RunAsync(async http =>
@@ -948,9 +1035,10 @@ public sealed class ApiClient : IApiClient
         }, ct);
 
     public Task<ApiPagedResult<ApiPlayerDto>> GetPlayersPageAsync(
-        int skip, string? q = null, string? status = null, CancellationToken ct = default)
+        int skip, string? q = null, string? status = null, string? role = null, string? hand = null,
+        CancellationToken ct = default)
         => GetPagedAsync<ApiPlayerDto>(
-            "api/players/page" + ListPaging.Query(skip, ("q", q), ("status", status)), ct);
+            "api/players/page" + ListPaging.Query(skip, ("q", q), ("status", status), ("role", role), ("hand", hand)), ct);
 
     public Task<ApiPlayerDto?> GetPlayerAsync(Guid id, CancellationToken ct = default)
         => RunAsync(async http =>
@@ -1715,6 +1803,16 @@ public sealed class ApiClient : IApiClient
     public Task<ApiPagedResult<ApiAuctionDto>> GetAuctionsPageAsync(int skip, string? q = null, CancellationToken ct = default)
         => GetPagedAsync<ApiAuctionDto>("api/auctions/page" + ListPaging.Query(skip, ("q", q)), ct);
 
+    public Task<ApiAuctionDto?> GetAuctionAsync(Guid id, CancellationToken ct = default)
+        => RunAsync(async http =>
+        {
+            using var response = await http.GetAsync($"api/auctions/{id:D}", ct).ConfigureAwait(false);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
+                return null;
+            await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+            return await response.Content.ReadFromJsonAsync<ApiAuctionDto>(JsonOptions, ct)
+                .ConfigureAwait(false);
+        }, ct);
     public Task<ApiAuctionDto> CreateAuctionAsync(object body, CancellationToken ct = default)
         => SendJsonAsync<ApiAuctionDto>(HttpMethod.Post, "api/auctions", body, ct);
 
@@ -2008,6 +2106,26 @@ public sealed class ApiClient : IApiClient
             await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
             return await response.Content.ReadFromJsonAsync<ApiLeagueAdminDto>(JsonOptions, ct).ConfigureAwait(false);
         }, ct);
+
+    public Task<ApiLeagueSubscriptionDetail> GetLeagueSubscriptionAsync(Guid leagueId, CancellationToken ct = default)
+        => RunAsync(async http =>
+        {
+            using var response = await http.GetAsync($"api/leagues/{leagueId:D}/subscription", ct).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+            var result = await response.Content.ReadFromJsonAsync<ApiLeagueSubscriptionDetail>(JsonOptions, ct).ConfigureAwait(false);
+            return result ?? throw new InvalidOperationException("Empty API response.");
+        }, ct);
+
+    public Task<ApiLeagueSubscriptionDetail> AddLeagueSubscriptionPaymentAsync(Guid leagueId, object body, CancellationToken ct = default)
+        => SendJsonAsync<ApiLeagueSubscriptionDetail>(HttpMethod.Post, $"api/leagues/{leagueId:D}/subscription/payments", body, ct);
+
+    public Task<ApiLeagueSubscriptionDetail> VoidLeagueSubscriptionPaymentAsync(Guid leagueId, Guid paymentId, string reason, CancellationToken ct = default)
+        => SendJsonAsync<ApiLeagueSubscriptionDetail>(
+            HttpMethod.Post, $"api/leagues/{leagueId:D}/subscription/payments/{paymentId:D}/void", new { reason }, ct);
+
+    public Task<ApiLeagueSubscriptionDetail> SetLeagueTrialEndAsync(Guid leagueId, DateOnly trialEndsOn, CancellationToken ct = default)
+        => SendJsonAsync<ApiLeagueSubscriptionDetail>(
+            HttpMethod.Put, $"api/leagues/{leagueId:D}/subscription/trial", new { trialEndsOn }, ct);
 
     public Task<ApiLeagueAdminDto> CreateManagedLeagueAsync(object body, CancellationToken ct = default)
         => SendJsonAsync<ApiLeagueAdminDto>(HttpMethod.Post, "api/leagues", body, ct);

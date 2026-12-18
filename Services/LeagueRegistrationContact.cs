@@ -1,6 +1,6 @@
 namespace JPL.Services;
 
-/// <summary>Public league-registration contact (not created in-app except by HassanAnas).</summary>
+/// <summary>How a visitor reaches Cric360 for help with league registration or renewal.</summary>
 public static class LeagueRegistrationContact
 {
     public const string WhatsAppDisplay = "0322 2857730";

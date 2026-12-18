@@ -1,6 +1,13 @@
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+#if JPL_CLIENT
+// Also compiled into the MAUI app (see JPL.csproj) so League Admin statistics are
+// computed from the device's local database with exactly the server's rules.
+using JPL.Domain;
+using ApiDbContext = JPL.Data.JplDbContext;
+#else
 using JPL.Api.Data;
+#endif
 using JPL.Api.Models;
 
 namespace JPL.Api.Services;
@@ -19,11 +26,21 @@ public sealed class PlayerCareerDto
     public int CurrentWinningStreak { get; set; }
     public int WorstLosingStreak { get; set; }
     public int CurrentLosingStreak { get; set; }
+    /// <summary>Completed matches with a recorded toss where the player's team won / lost the toss.</summary>
+    public int TossWon { get; set; }
+    public int TossLost { get; set; }
+    public double TossWinPct => TossWon + TossLost == 0 ? 0 : Math.Round(TossWon * 100.0 / (TossWon + TossLost), 1);
     public int CaptainMatches { get; set; }
     public int CaptainWon { get; set; }
     public int CaptainLoss { get; set; }
     public int CaptainTied { get; set; }
     public int CaptainPoints => CaptainWon * 2 + CaptainTied;
+    /// <summary>Tosses won / lost while captaining (completed matches with a recorded toss).</summary>
+    public int CaptainTossWon { get; set; }
+    public int CaptainTossLost { get; set; }
+    public double CaptainTossWinPct => CaptainTossWon + CaptainTossLost == 0
+        ? 0
+        : Math.Round(CaptainTossWon * 100.0 / (CaptainTossWon + CaptainTossLost), 1);
     public int CaptainRunsFor { get; set; }
     public int CaptainRunsAgainst { get; set; }
     public int CaptainBallsFor { get; set; }
@@ -327,6 +344,10 @@ public sealed class TeamCareerDto
     public int Lost { get; set; }
     public int Tied { get; set; }
     public int Points => Won * 2 + Tied;
+    /// <summary>Tosses won / lost by the team (completed matches with a recorded toss).</summary>
+    public int TossWon { get; set; }
+    public int TossLost { get; set; }
+    public double TossWinPct => TossWon + TossLost == 0 ? 0 : Math.Round(TossWon * 100.0 / (TossWon + TossLost), 1);
     public int RunsFor { get; set; }
     public int RunsAgainst { get; set; }
     public int BallsFor { get; set; }
@@ -402,6 +423,28 @@ public sealed class RankingsDto
 
 public static class StatsCalculator
 {
+    /// <summary>Venue bookings and expenses handed in by the caller instead of read from <c>db</c>.</summary>
+    public sealed record PaymentRecords(IReadOnlyList<VenueBooking> Bookings, IReadOnlyList<Expense> Expenses);
+
+    private static readonly AsyncLocal<PaymentRecords?> SuppliedPaymentRecords = new();
+
+    /// <summary>
+    /// The app computes a League Admin's statistics from its local database, but venue bookings
+    /// and expenses live only on the server: it fetches them and supplies them here for the
+    /// attendance / payment / expense columns. The API never sets this.
+    /// </summary>
+    public static IDisposable UsePaymentRecords(PaymentRecords records)
+    {
+        var previous = SuppliedPaymentRecords.Value;
+        SuppliedPaymentRecords.Value = records;
+        return new Restore(() => SuppliedPaymentRecords.Value = previous);
+    }
+
+    private sealed class Restore(Action undo) : IDisposable
+    {
+        public void Dispose() => undo();
+    }
+
     public static async Task<IReadOnlyList<PartnershipDto>> BuildAllPartnershipsAsync(
         ApiDbContext db,
         DateTime? fromUtc = null,
@@ -1234,6 +1277,18 @@ public static class StatsCalculator
             b.BallsFor += bBalls;
             b.BallsAgainst += aBalls;
 
+            // Toss: only matches where the toss was recorded for one of the two teams.
+            if (match.TossWinnerTeamId == match.TeamAId)
+            {
+                a.TossWon++;
+                b.TossLost++;
+            }
+            else if (match.TossWinnerTeamId == match.TeamBId)
+            {
+                b.TossWon++;
+                a.TossLost++;
+            }
+
             var (winner, tied) = ResolveResult(match, inns);
             if (tied)
             {
@@ -1628,19 +1683,35 @@ public static class StatsCalculator
             return null;
         }
 
-        var venueQuery = db.VenueBookings.AsNoTracking()
-            .Where(b => !b.IsDeleted);
-        if (fromUtc is DateTime venueFrom)
-            venueQuery = venueQuery.Where(b => b.BookingDateUtc >= venueFrom);
-        if (toExclusiveUtc is DateTime venueTo)
-            venueQuery = venueQuery.Where(b => b.BookingDateUtc < venueTo);
-        if (venueId is Guid filterVenueId)
-            venueQuery = venueQuery.Where(b => b.VenueId == filterVenueId);
+        List<VenueBooking> venueBookings;
+        if (SuppliedPaymentRecords.Value is { } suppliedBookings)
+        {
+            // The app reads bookings live from the server (same filters as the query below).
+            IEnumerable<VenueBooking> rows = suppliedBookings.Bookings.Where(b => !b.IsDeleted);
+            if (fromUtc is DateTime venueFrom)
+                rows = rows.Where(b => b.BookingDateUtc >= venueFrom);
+            if (toExclusiveUtc is DateTime venueTo)
+                rows = rows.Where(b => b.BookingDateUtc < venueTo);
+            if (venueId is Guid filterVenueId)
+                rows = rows.Where(b => b.VenueId == filterVenueId);
+            venueBookings = rows.ToList();
+        }
+        else
+        {
+            var venueQuery = db.VenueBookings.AsNoTracking()
+                .Where(b => !b.IsDeleted);
+            if (fromUtc is DateTime venueFrom)
+                venueQuery = venueQuery.Where(b => b.BookingDateUtc >= venueFrom);
+            if (toExclusiveUtc is DateTime venueTo)
+                venueQuery = venueQuery.Where(b => b.BookingDateUtc < venueTo);
+            if (venueId is Guid filterVenueId)
+                venueQuery = venueQuery.Where(b => b.VenueId == filterVenueId);
 
-        var venueBookings = await venueQuery
-            .Include(b => b.Participants)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+            venueBookings = await venueQuery
+                .Include(b => b.Participants)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        }
 
         // Debut day = calendar day of the player's first completed match (local date, not UTC instant).
         // Bookings are stored as local midnights (+05); comparing raw UTC instants wrongly drops same-day rows.
@@ -1732,10 +1803,21 @@ public static class StatsCalculator
                     return (Total: total, Paid: paid);
                 });
 
-        var expenseQuery = db.Expenses.AsNoTracking().Where(x => !x.IsDeleted);
-        if (fromUtc is DateTime expenseFrom) expenseQuery = expenseQuery.Where(x => x.CreatedAtUtc >= expenseFrom);
-        if (toExclusiveUtc is DateTime expenseTo) expenseQuery = expenseQuery.Where(x => x.CreatedAtUtc < expenseTo);
-        var expenses = await expenseQuery.Include(x => x.Contributions).ToListAsync(ct).ConfigureAwait(false);
+        List<Expense> expenses;
+        if (SuppliedPaymentRecords.Value is { } suppliedExpenses)
+        {
+            IEnumerable<Expense> rows = suppliedExpenses.Expenses.Where(x => !x.IsDeleted);
+            if (fromUtc is DateTime expenseFrom) rows = rows.Where(x => x.CreatedAtUtc >= expenseFrom);
+            if (toExclusiveUtc is DateTime expenseTo) rows = rows.Where(x => x.CreatedAtUtc < expenseTo);
+            expenses = rows.ToList();
+        }
+        else
+        {
+            var expenseQuery = db.Expenses.AsNoTracking().Where(x => !x.IsDeleted);
+            if (fromUtc is DateTime expenseFrom) expenseQuery = expenseQuery.Where(x => x.CreatedAtUtc >= expenseFrom);
+            if (toExclusiveUtc is DateTime expenseTo) expenseQuery = expenseQuery.Where(x => x.CreatedAtUtc < expenseTo);
+            expenses = await expenseQuery.Include(x => x.Contributions).ToListAsync(ct).ConfigureAwait(false);
+        }
         var expensePurchasedByPlayer = expenses.GroupBy(x => x.PurchasedByPlayerId)
             .ToDictionary(g => g.Key, g => g.Sum(x => x.Amount));
         var expenseRemainingByPlayer = expenses.GroupBy(x => x.PurchasedByPlayerId)
@@ -2497,6 +2579,14 @@ public static class StatsCalculator
             // CreatedAtUtc breaks ties when several matches share the same MatchDateUtc.
             streakRows.Add((match.MatchDateUtc, match.CreatedAtUtc, match.Id, outcome));
 
+            // Toss (player's side): only when the toss was recorded for one of the two teams.
+            bool? wonToss = match.TossWinnerTeamId is Guid tossWinner
+                            && (tossWinner == match.TeamAId || tossWinner == match.TeamBId)
+                ? tossWinner == playerTeamId
+                : null;
+            if (wonToss == true) summary.TossWon++;
+            else if (wonToss == false) summary.TossLost++;
+
             var captainA = match.TeamACaptainId ?? (teams.TryGetValue(match.TeamAId, out var ta) ? ta.CaptainPlayerId : null);
             var captainB = match.TeamBCaptainId ?? (teams.TryGetValue(match.TeamBId, out var tb) ? tb.CaptainPlayerId : null);
             if (playerId != captainA && playerId != captainB)
@@ -2506,6 +2596,8 @@ public static class StatsCalculator
             if (tied) summary.CaptainTied++;
             else if (winnerId == playerTeamId) summary.CaptainWon++;
             else summary.CaptainLoss++;
+            if (wonToss == true) summary.CaptainTossWon++;
+            else if (wonToss == false) summary.CaptainTossLost++;
 
             var (usRuns, usBalls) = TeamMatchTotals(matchInns, playerTeamId.Value);
             var oppTeamId = playerTeamId == match.TeamAId ? match.TeamBId : match.TeamAId;

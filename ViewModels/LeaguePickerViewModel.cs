@@ -35,7 +35,6 @@ public partial class LeaguePickerViewModel : ObservableObject
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private string? errorMessage;
     [ObservableProperty] private bool canManageLeagues;
-    [ObservableProperty] private bool showRegisterPopup;
     [ObservableProperty] private bool hasHomeLeague;
 
     public bool ShowRegisterLeague => !CanManageLeagues;
@@ -100,7 +99,7 @@ public partial class LeaguePickerViewModel : ObservableObject
             if (Items.Count == 0)
                 ErrorMessage = CanManageLeagues
                     ? "No leagues yet. Tap + Add to create one."
-                    : "No leagues available yet. Tap Register your Own League to request yours.";
+                    : "No leagues available yet. Tap Register Your Own League to create yours.";
         }
         catch (Exception ex)
         {
@@ -185,100 +184,7 @@ public partial class LeaguePickerViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private void OpenRegisterPopup() => ShowRegisterPopup = true;
-
-    [RelayCommand]
-    private void CloseRegisterPopup() => ShowRegisterPopup = false;
-
-    [RelayCommand]
-    private async Task WhatsAppRegisterAsync()
-    {
-        try
-        {
-            await LeagueRegistrationContact.OpenWhatsAppAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = "Could not open WhatsApp. Message Cric360 at "
-                           + LeagueRegistrationContact.WhatsAppDisplay
-                           + ". " + ex.Message;
-        }
-    }
-
-    [RelayCommand]
-    private async Task EmailRegisterAsync()
-    {
-        try
-        {
-            await LeagueRegistrationContact.OpenEmailAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = "Could not open Email. Write to "
-                           + LeagueRegistrationContact.EmailDisplay
-                           + ". " + ex.Message;
-        }
-    }
-
-    [RelayCommand]
-    private async Task FacebookRegisterAsync()
-    {
-        try
-        {
-            await LeagueRegistrationContact.OpenFacebookAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = "Could not open Facebook. Visit "
-                           + LeagueRegistrationContact.FacebookUrl
-                           + ". " + ex.Message;
-        }
-    }
-
-    [RelayCommand]
-    private async Task InstagramRegisterAsync()
-    {
-        try
-        {
-            await LeagueRegistrationContact.OpenInstagramAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = "Could not open Instagram. Visit "
-                           + LeagueRegistrationContact.InstagramUrl
-                           + ". " + ex.Message;
-        }
-    }
-
-    [RelayCommand]
-    private async Task TikTokRegisterAsync()
-    {
-        try
-        {
-            await LeagueRegistrationContact.OpenTikTokAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = "Could not open TikTok. Visit "
-                           + LeagueRegistrationContact.TikTokUrl
-                           + ". " + ex.Message;
-        }
-    }
-
-    [RelayCommand]
-    private async Task YouTubeRegisterAsync()
-    {
-        try
-        {
-            await LeagueRegistrationContact.OpenYouTubeAsync().ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = "Could not open YouTube. Visit "
-                           + LeagueRegistrationContact.YouTubeUrl
-                           + ". " + ex.Message;
-        }
-    }
+    private Task RegisterLeagueAsync() => _navigator.ShowRegisterLeagueAsync();
 
     [RelayCommand]
     private async Task AddAsync()

@@ -21,12 +21,6 @@ public partial class LeaguePickerPage : ContentPage
 
     protected override bool OnBackButtonPressed()
     {
-        if (_vm.ShowRegisterPopup)
-        {
-            _vm.CloseRegisterPopupCommand.Execute(null);
-            return true;
-        }
-
         _ = AppBusy.RunAsync(() => _vm.HomeCommand.ExecuteAsync(null));
         return true;
     }

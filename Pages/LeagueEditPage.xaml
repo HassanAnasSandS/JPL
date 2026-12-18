@@ -8,7 +8,7 @@
              HideSoftInputOnTapped="True">
 
     <ScrollView>
-        <VerticalStackLayout Padding="16" Spacing="14">
+        <VerticalStackLayout Padding="{OnIdiom Phone=14, Default=24}" MaximumWidthRequest="640" Spacing="14">
             <Border Style="{StaticResource CardBorder}" Padding="14">
                 <VerticalStackLayout Spacing="12">
                     <Label Text="League name *" Style="{StaticResource SectionLabel}" />

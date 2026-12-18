@@ -493,3 +493,14 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+
+# Local build-check / scratch output at the repo root
+/_api_check*/
+/_api_err*.txt
+/_api_out*.txt
+/_build_sync_logs*/
+/_buildcheck*/
+/_obj_sync_logs/
+/_tmp_build_*/
+/.codex-build/
+/.qc-smoke-*/

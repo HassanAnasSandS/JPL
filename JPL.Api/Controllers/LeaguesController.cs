@@ -44,7 +44,7 @@ public sealed class LeaguesController : ControllerBase
 
     [HttpGet("page")]
     public async Task<ActionResult<PagedResult<LeagueDto>>> GetPage(
-        int skip = 0, int take = 15, string? q = null, CancellationToken ct = default)
+        int skip = 0, int take = 15, string? q = null, bool images = true, CancellationToken ct = default)
     {
         (skip, take) = Paging.Clamp(skip, take);
         await using var db = _dbs.CreateMaster();
@@ -63,8 +63,30 @@ public sealed class LeaguesController : ControllerBase
         var live = await db.LeagueLiveIndexes.AsNoTracking()
             .ToDictionaryAsync(x => x.LeagueId, ct)
             .ConfigureAwait(false);
+        // images=false: the website lists leagues without inline logos and loads each from /logo.
         return Ok(new PagedResult<LeagueDto>(
-            list.Select(l => ToDto(l, live.GetValueOrDefault(l.Id))).ToList(), total, skip, take));
+            list.Select(l => ToDto(l, live.GetValueOrDefault(l.Id)))
+                .Select(d => images ? d : d with { ImageBase64 = null })
+                .ToList(), total, skip, take));
+    }
+
+    /// <summary>League logo as an image file (the website shows it with a plain img tag).</summary>
+    [HttpGet("{id:guid}/logo")]
+    public async Task<IActionResult> GetLogo(Guid id, CancellationToken ct)
+    {
+        await using var db = _dbs.CreateMaster();
+        var bytes = await db.Leagues.AsNoTracking()
+            .Where(l => l.Id == id && l.IsActive)
+            .Select(l => l.ImageBytes)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (bytes is not { Length: > 0 })
+            return NotFound();
+        Response.Headers.CacheControl = "public, max-age=3600";
+        var type = bytes.Length > 3 && bytes[0] == 0x89 && bytes[1] == 0x50 ? "image/png"
+            : bytes.Length > 3 && bytes[0] == 0x52 && bytes[1] == 0x49 ? "image/webp"
+            : "image/jpeg";
+        return File(bytes, type);
     }
 
     [HttpGet("{id:guid}")]
@@ -121,9 +143,10 @@ public sealed class LeaguesController : ControllerBase
         var live = await db.LeagueLiveIndexes.AsNoTracking()
             .ToDictionaryAsync(x => x.LeagueId, ct)
             .ConfigureAwait(false);
+        var subscriptions = await LeagueSubscriptionService.LoadManyAsync(db, page, ct).ConfigureAwait(false);
 
         return Ok(new PagedResult<LeagueAdminDto>(
-            page.Select(l => ToAdminDto(l, counts, live.GetValueOrDefault(l.Id))).ToList(),
+            page.Select(l => ToAdminDto(l, counts, live.GetValueOrDefault(l.Id), subscriptions.GetValueOrDefault(l.Id))).ToList(),
             total, skip, take, activeCount, inactiveCount));
     }
 
@@ -168,7 +191,9 @@ public sealed class LeaguesController : ControllerBase
             ImageBytes = image,
             IsActive = request.IsActive ?? true,
             CreatedAtUtc = DateTime.Now,
-            UpdatedAtUtc = DateTime.Now
+            UpdatedAtUtc = DateTime.Now,
+            // Every new league starts with 6 months free.
+            TrialEndsOn = SubscriptionRules.NewTrialEnd(SubscriptionRules.Today())
         };
 
         // Provision first (existing per-league provisioning path) so a failed CREATE DATABASE
@@ -330,7 +355,8 @@ public sealed class LeaguesController : ControllerBase
         var live = await db.LeagueLiveIndexes.AsNoTracking()
             .FirstOrDefaultAsync(x => x.LeagueId == league.Id, ct)
             .ConfigureAwait(false);
-        return ToAdminDto(league, counts, live);
+        var subscriptions = await LeagueSubscriptionService.LoadManyAsync(db, new[] { league }, ct).ConfigureAwait(false);
+        return ToAdminDto(league, counts, live, subscriptions.GetValueOrDefault(league.Id));
     }
 
     private static async Task<Dictionary<Guid, (int Admins, int Users)>> LoadRoleCountsAsync(
@@ -353,7 +379,8 @@ public sealed class LeaguesController : ControllerBase
     }
 
     private static LeagueAdminDto ToAdminDto(
-        League l, IReadOnlyDictionary<Guid, (int Admins, int Users)> counts, LeagueLiveIndex? live)
+        League l, IReadOnlyDictionary<Guid, (int Admins, int Users)> counts, LeagueLiveIndex? live,
+        SubscriptionStatus? subscription)
     {
         var c = counts.TryGetValue(l.Id, out var v) ? v : (0, 0);
         return new LeagueAdminDto(
@@ -366,13 +393,14 @@ public sealed class LeaguesController : ControllerBase
             c.Item1,
             c.Item2,
             live?.LiveMatchCount ?? 0,
-            live?.LiveNetsCount ?? 0);
+            live?.LiveNetsCount ?? 0,
+            subscription is null ? null : LeagueSubscriptionsController.ToDto(subscription));
     }
 
-    private static bool SameName(string? a, string? b)
+    internal static bool SameName(string? a, string? b)
         => string.Equals(a?.Trim(), b?.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    private static bool TryValidateName(string? raw, out string name, out string error)
+    internal static bool TryValidateName(string? raw, out string name, out string error)
     {
         name = string.Join(' ', (raw ?? string.Empty).Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
         error = string.Empty;
@@ -403,7 +431,7 @@ public sealed class LeaguesController : ControllerBase
         return true;
     }
 
-    private static bool TryDecodeImage(string? base64, out byte[]? bytes, out string error)
+    internal static bool TryDecodeImage(string? base64, out byte[]? bytes, out string error)
     {
         bytes = null;
         error = string.Empty;

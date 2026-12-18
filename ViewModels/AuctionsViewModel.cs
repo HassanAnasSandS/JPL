@@ -155,6 +155,37 @@ public partial class AuctionsViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task CompleteAsync(AuctionListItem? item)
+    {
+        if (item is null || !item.CanComplete) return;
+
+        var unsold = item.PlayerCount - item.SoldCount;
+        var ok = await Shell.Current.DisplayAlert(
+            "Mark as complete",
+            $"Finish \"{item.Title}\" now?"
+            + (unsold > 0 ? $"\n{unsold} player(s) not picked/sold will stay unsold." : string.Empty)
+            + "\nAfter this it can no longer be deleted. (Undo last pick in Run reopens it.)",
+            "Complete",
+            "Cancel").ConfigureAwait(true);
+        if (!ok) return;
+
+        try
+        {
+            IsBusy = true;
+            await _auctions.MarkCompleteAsync(item.Id).ConfigureAwait(true);
+            await LoadAsync().ConfigureAwait(true);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = ex.Message;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    [RelayCommand]
     private async Task OpenReportAsync()
         => await Shell.Current.GoToAsync(nameof(Pages.AuctionReportPage)).ConfigureAwait(true);
 }

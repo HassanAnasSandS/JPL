@@ -20,6 +20,16 @@ public sealed class PlayerRow
     public string StatusText => Player.StatusText;
     public Color StatusColor => StatusColors.For(IsActive);
     public string ToggleActiveLabel => Player.ToggleActiveLabel;
+    public Color StatusBackground => Theme.Palette.Get(IsActive ? "SuccessSoft" : "SurfaceMuted");
+    public Color StatusTextColor => Theme.Palette.Get(IsActive ? "Success" : "TextSecondary");
+    public string? RoleText => string.IsNullOrWhiteSpace(Player.PlayingRole) ? null : Player.PlayingRole.Trim();
+    public bool HasRole => RoleText is not null;
+
+    /// <summary>"Shaani · Right-hand · Off-spin" — only the parts the player has filled in.</summary>
+    public string Details => string.Join("  ·  ", new[] { Player.NickName, Player.BattingStyle, Player.BowlingStyle }
+        .Where(part => !string.IsNullOrWhiteSpace(part))
+        .Select(part => part!.Trim()));
+    public bool HasDetails => Details.Length > 0;
 }
 
 public partial class PlayersViewModel : ObservableObject
@@ -31,11 +41,16 @@ public partial class PlayersViewModel : ObservableObject
     private readonly IOptions<ApiOptions> _api;
     private int _loadBusy;
     private int _filterGen;
+    private int _reloadGen;
 
     public ObservableCollection<PlayerRow> Items { get; } = new();
 
     /// <summary>0 = All, 1 = Active, 2 = Deactive</summary>
     [ObservableProperty] private int statusFilter;
+    /// <summary>all, batter, bowler, allrounder, keeper</summary>
+    [ObservableProperty] private string roleFilter = "all";
+    /// <summary>all, right, left</summary>
+    [ObservableProperty] private string handFilter = "all";
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private string? errorMessage;
     [ObservableProperty] private bool canWrite;
@@ -46,16 +61,28 @@ public partial class PlayersViewModel : ObservableObject
     [ObservableProperty] private bool isLoadingMore;
     [ObservableProperty] private bool hasMore = true;
 
-    public string CountLabel => TotalCount <= 0 ? "No players" : $"{Items.Count} of {TotalCount}";
+    public string CountLabel => TotalCount switch
+    {
+        <= 0 => "No players",
+        1 => "1 player",
+        _ => $"{TotalCount} players"
+    };
 
     public bool HasActiveFilters =>
-        !string.IsNullOrWhiteSpace(NameFilter) || StatusFilter != 0;
+        !string.IsNullOrWhiteSpace(NameFilter) || StatusFilter != 0 || RoleFilter != "all" || HandFilter != "all";
+
+    /// <summary>Status as a chip key, for the Filters sheet.</summary>
+    public string StatusKey
+    {
+        get => StatusFilter switch { 1 => "active", 2 => "deactive", _ => "all" };
+        set => SelectStatus(value);
+    }
 
     public bool IsAllFilter => StatusFilter == 0;
     public bool IsActiveFilter => StatusFilter == 1;
     public bool IsInactiveFilter => StatusFilter == 2;
 
-    public string AllFilterLabel => $"All ({TotalCount})";
+    public string AllFilterLabel => $"All ({ActiveCount + InactiveCount})";
     public string ActiveFilterLabel => $"Active ({ActiveCount})";
     public string InactiveFilterLabel => $"Deactive ({InactiveCount})";
 
@@ -83,19 +110,38 @@ public partial class PlayersViewModel : ObservableObject
     partial void OnStatusFilterChanged(int value)
     {
         OnPropertyChanged(nameof(HasActiveFilters));
+        OnPropertyChanged(nameof(StatusKey));
         OnPropertyChanged(nameof(IsAllFilter));
         OnPropertyChanged(nameof(IsActiveFilter));
         OnPropertyChanged(nameof(IsInactiveFilter));
         _ = ReloadAsync();
     }
 
-    partial void OnTotalCountChanged(int value)
+    partial void OnRoleFilterChanged(string value)
     {
-        OnPropertyChanged(nameof(AllFilterLabel));
-        OnPropertyChanged(nameof(CountLabel));
+        OnPropertyChanged(nameof(HasActiveFilters));
+        _ = ReloadAsync();
     }
-    partial void OnActiveCountChanged(int value) => OnPropertyChanged(nameof(ActiveFilterLabel));
-    partial void OnInactiveCountChanged(int value) => OnPropertyChanged(nameof(InactiveFilterLabel));
+
+    partial void OnHandFilterChanged(string value)
+    {
+        OnPropertyChanged(nameof(HasActiveFilters));
+        _ = ReloadAsync();
+    }
+
+    partial void OnTotalCountChanged(int value) => OnPropertyChanged(nameof(CountLabel));
+
+    partial void OnActiveCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(ActiveFilterLabel));
+        OnPropertyChanged(nameof(AllFilterLabel));
+    }
+
+    partial void OnInactiveCountChanged(int value)
+    {
+        OnPropertyChanged(nameof(InactiveFilterLabel));
+        OnPropertyChanged(nameof(AllFilterLabel));
+    }
 
     [RelayCommand]
     public Task LoadAsync() => ReloadAsync();
@@ -103,9 +149,9 @@ public partial class PlayersViewModel : ObservableObject
     [RelayCommand]
     private async Task ReloadAsync()
     {
+        _reloadGen++;
         HasMore = true;
         Items.Clear();
-        OnPropertyChanged(nameof(CountLabel));
         await LoadMoreAsync().ConfigureAwait(true);
     }
 
@@ -126,41 +172,21 @@ public partial class PlayersViewModel : ObservableObject
 
         try
         {
-            if (Items.Count == 0)
-                IsBusy = true;
-            else
-                IsLoadingMore = true;
-            ErrorMessage = null;
             CanWrite = _auth.CanWrite;
             await MauiProgram.WhenReadyAsync().ConfigureAwait(true);
 
-            var page = await _players.GetPageAsync(Items.Count, NameFilter, StatusFilter).ConfigureAwait(true);
-            TotalCount = page.TotalCount;
-            ActiveCount = page.ActiveCount ?? ActiveCount;
-            InactiveCount = page.InactiveCount ?? InactiveCount;
-
-            IReadOnlyDictionary<Guid, ImageSource> photos = new Dictionary<Guid, ImageSource>();
-            try
+            // A filter changed while a page was loading: drop that page and load again with the new filter.
+            int gen;
+            do
             {
-                photos = await _images.GetPhotosAsync(page.Items.Select(p => p.Id)).ConfigureAwait(true);
+                gen = _reloadGen;
+                await LoadPageAsync(gen).ConfigureAwait(true);
             }
-            catch
-            {
-                /* list still works if photos fail */
-            }
-
-            ListPaging.Append(Items, page.Items.Select(p => new PlayerRow
-            {
-                Player = p,
-                Photo = photos.GetValueOrDefault(p.Id),
-                Initials = PlayerPhotos.Initials(p.FullName)
-            }), r => r.Id);
-            HasMore = page.HasMore;
-            OnPropertyChanged(nameof(CountLabel));
+            while (gen != _reloadGen);
         }
         catch (Exception ex)
         {
-            ErrorMessage = ex.Message;
+            ErrorMessage = NetworkUi.IsNetworkFailure(ex) ? NetworkUi.OfflineMessage : ex.Message;
             if (Items.Count == 0)
             {
                 TotalCount = 0;
@@ -174,6 +200,50 @@ public partial class PlayersViewModel : ObservableObject
             IsLoadingMore = false;
             Interlocked.Exchange(ref _loadBusy, 0);
         }
+    }
+
+    private async Task LoadPageAsync(int gen)
+    {
+        IsBusy = Items.Count == 0;
+        IsLoadingMore = !IsBusy;
+        ErrorMessage = null;
+
+        var filter = new PlayerListFilter(
+            NameFilter,
+            StatusFilter,
+            RoleFilter == "all" ? null : RoleFilter,
+            HandFilter == "all" ? null : HandFilter);
+        var page = await _players.GetPageAsync(Items.Count, filter).ConfigureAwait(true);
+        if (gen != _reloadGen)
+            return;
+
+        IReadOnlyDictionary<Guid, ImageSource> photos = new Dictionary<Guid, ImageSource>();
+        try
+        {
+            photos = await _images.GetPhotosAsync(page.Items.Select(p => p.Id)).ConfigureAwait(true);
+        }
+        catch
+        {
+            /* list still works if photos fail */
+        }
+
+        var avatars = new Dictionary<Guid, ImageSource?>();
+        foreach (var p in page.Items.Where(p => !photos.ContainsKey(p.Id)))
+            avatars[p.Id] = await PlayerAvatars.DefaultAsync(p.PlayingRole, p.BowlingStyle, p.Id).ConfigureAwait(true);
+
+        if (gen != _reloadGen)
+            return;
+
+        TotalCount = page.TotalCount;
+        ActiveCount = page.ActiveCount ?? ActiveCount;
+        InactiveCount = page.InactiveCount ?? InactiveCount;
+        ListPaging.Append(Items, page.Items.Select(p => new PlayerRow
+        {
+            Player = p,
+            Photo = photos.GetValueOrDefault(p.Id) ?? avatars.GetValueOrDefault(p.Id),
+            Initials = PlayerPhotos.Initials(p.FullName)
+        }), r => r.Id);
+        HasMore = page.HasMore;
     }
 
     [RelayCommand]
@@ -192,6 +262,8 @@ public partial class PlayersViewModel : ObservableObject
     {
         NameFilter = string.Empty;
         StatusFilter = 0;
+        RoleFilter = "all";
+        HandFilter = "all";
     }
 
     [RelayCommand]
@@ -218,6 +290,23 @@ public partial class PlayersViewModel : ObservableObject
             return;
 
         await Shell.Current.GoToAsync($"{nameof(Pages.PlayerEditPage)}?id={player.Id}").ConfigureAwait(true);
+    }
+
+    /// <summary>Phone: one "more" button per row instead of a row of buttons.</summary>
+    [RelayCommand]
+    private async Task ShowActionsAsync(Player? player)
+    {
+        if (!CanWrite || player is null)
+            return;
+
+        var pick = await Shell.Current.DisplayActionSheet(
+            player.FullName, "Cancel", "Delete", "Edit", player.ToggleActiveLabel).ConfigureAwait(true);
+        if (pick == "Edit")
+            await EditAsync(player).ConfigureAwait(true);
+        else if (pick == "Delete")
+            await DeleteAsync(player).ConfigureAwait(true);
+        else if (pick == player.ToggleActiveLabel)
+            await ToggleActiveAsync(player).ConfigureAwait(true);
     }
 
     [RelayCommand]

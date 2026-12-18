@@ -702,6 +702,26 @@ public sealed class SeriesService : ISeriesService
                 detail.StatusText = "Completed";
             }
         }
+
+        // Awards before Sync: the server fills these columns only once it has the balls.
+        if (detail.Status == 3 && detail.PlayerOfTheSeriesPlayerId is null)
+        {
+            var completedIds = detail.Fixtures
+                .Where(f => f.MatchId is Guid id && byId.TryGetValue(id, out var m) && m.Status == MatchStatus.Completed)
+                .Select(f => f.MatchId!.Value)
+                .ToList();
+            if (await LocalEventAwards.ComputeAsync(db, completedIds, ct).ConfigureAwait(false) is { } awards)
+            {
+                detail.PlayerOfTheSeriesPlayerId = awards.PlayerOfEventId;
+                detail.PlayerOfTheSeriesName = awards.PlayerOfEventName;
+                detail.BestBatsmanPlayerId = awards.BestBatsmanId;
+                detail.BestBatsmanName = awards.BestBatsmanName;
+                detail.BestBowlerPlayerId = awards.BestBowlerId;
+                detail.BestBowlerName = awards.BestBowlerName;
+                detail.BestFielderPlayerId = awards.BestFielderId;
+                detail.BestFielderName = awards.BestFielderName;
+            }
+        }
         }
 
         var draft = detail.Status == 0;

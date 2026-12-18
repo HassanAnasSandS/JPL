@@ -7,6 +7,7 @@ namespace JPL.Pages;
 public partial class StatsPage : ContentPage
 {
     private readonly StatsViewModel _vm;
+    private readonly RefreshGate _refresh = new();
     public StatsPage(StatsViewModel vm)
     {
         InitializeComponent();
@@ -23,7 +24,7 @@ public partial class StatsPage : ContentPage
         base.OnAppearing();
         if (_vm.ShowDetail)
             return;
-        PageSafe.Run(() => _vm.LoadCommand.ExecuteAsync(null));
+        PageSafe.Run(() => _refresh.RunIfStaleAsync(() => _vm.LoadCommand.ExecuteAsync(null), () => string.IsNullOrEmpty(_vm.ErrorMessage)));
     }
 
     protected override bool OnBackButtonPressed()

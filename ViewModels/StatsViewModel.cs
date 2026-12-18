@@ -171,6 +171,8 @@ public partial class StatsViewModel : ObservableObject
     public bool ShowPlayerDetail => ShowDetail && SelectedCareer is not null && SelectedTeam is null;
     public bool ShowTeamDetail => ShowDetail && SelectedTeam is not null;
     public bool ShowPlayerLeaderboard => !IsTeamStats && !IsExpenseStats && !IsPartnershipStats && !IsNetsAwardsStats;
+    /// <summary>Leaderboard table card: player rows or team rows (Teams lives in the same card).</summary>
+    public bool ShowLeaderboardTable => ShowPlayerLeaderboard || IsTeamStats;
     public bool ShowMatchCategories => !IsNetsSource;
     public bool ShowMatchSpecificFilters => ShowMatchCategories && !IsExpenseStats;
     public bool ShowAsCaptainFilter => !IsNetsSource && (SelectedCategory is >= 0 and <= 8 or 10);
@@ -403,6 +405,7 @@ public partial class StatsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsNetsBattingStats));
         OnPropertyChanged(nameof(IsNetsAwardsStats));
         OnPropertyChanged(nameof(ShowPlayerLeaderboard));
+        OnPropertyChanged(nameof(ShowLeaderboardTable));
         OnPropertyChanged(nameof(ShowColumnPicker));
         if (value && HeadToHeadMode == 3)
             HeadToHeadMode = 0;
@@ -451,6 +454,7 @@ public partial class StatsViewModel : ObservableObject
         OnPropertyChanged(nameof(IsExpenseStats));
         OnPropertyChanged(nameof(IsPartnershipStats));
         OnPropertyChanged(nameof(ShowPlayerLeaderboard));
+        OnPropertyChanged(nameof(ShowLeaderboardTable));
         OnPropertyChanged(nameof(ShowColumnPicker));
         OnPropertyChanged(nameof(ShowMatchSpecificFilters));
         OnPropertyChanged(nameof(ShowAsCaptainFilter));
@@ -463,6 +467,7 @@ public partial class StatsViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowPlayerContributionGroup));
         OnPropertyChanged(nameof(ShowPartnerContributionGroup));
         OnPropertyChanged(nameof(ShowPlayerLeaderboard));
+        OnPropertyChanged(nameof(ShowLeaderboardTable));
         OnPropertyChanged(nameof(EmptyStatsHint));
         OnPropertyChanged(nameof(SearchPlaceholder));
         OnPropertyChanged(nameof(NameColumnTitle));
@@ -1127,6 +1132,12 @@ public partial class StatsViewModel : ObservableObject
         "Nrr" => "NRR",
         "RunsFor" => "Runs for",
         "RunsAgainst" => "Runs against",
+        "TossWon" => "Toss won",
+        "TossLost" => "Toss lost",
+        "TossWinPct" => "Toss win %",
+        "CaptainTossWon" => "Captain toss won",
+        "CaptainTossLost" => "Captain toss lost",
+        "CaptainTossWinPct" => "Captain toss win %",
         "CaptainMatches" => "Captain played",
         "CaptainWon" => "Captain won",
         "CaptainLoss" => "Captain lost",

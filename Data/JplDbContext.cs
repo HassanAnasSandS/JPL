@@ -19,6 +19,12 @@ public sealed class JplDbContext : DbContext
     public Guid CurrentLeagueId => _league.CurrentLeagueId ?? Guid.Empty;
 
     /// <summary>
+    /// Read soft-deleted rows too (still only the current league). Local statistics use this so
+    /// they match the API, whose stats code filters deleted rows itself where it should.
+    /// </summary>
+    public bool IncludeSoftDeleted { get; set; }
+
+    /// <summary>
     /// SQLite keeps Guid as TEXT. EF Core's default writes/compares UPPERCASE text, but
     /// <see cref="DbBootstrap"/> lowercases every Guid column before each sync (and all raw SQL uses
     /// lowercase). That mismatch made tracked UPDATE/DELETE hit 0 rows (DbUpdateConcurrencyException
@@ -65,13 +71,40 @@ public sealed class JplDbContext : DbContext
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         StampLeagueId();
-        return base.SaveChanges(acceptAllChangesOnSuccess);
+        var changesData = ChangesUserData();
+        var result = base.SaveChanges(acceptAllChangesOnSuccess);
+        if (changesData)
+            JPL.Services.DataFreshness.Bump();
+        return result;
     }
 
-    public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
+    public override async Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         StampLeagueId();
-        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+        var changesData = ChangesUserData();
+        var result = await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken).ConfigureAwait(false);
+        if (changesData)
+            JPL.Services.DataFreshness.Bump();
+        return result;
+    }
+
+    /// <summary>
+    /// True when the save touches data a list page shows. Bookkeeping rows (sync outbox/cursors,
+    /// logs, stats cache, live outbox) change constantly and must not force page reloads.
+    /// </summary>
+    private bool ChangesUserData()
+    {
+        foreach (var entry in ChangeTracker.Entries())
+        {
+            if (entry.State is not (EntityState.Added or EntityState.Modified or EntityState.Deleted))
+                continue;
+            if (entry.Entity is SyncOutboxItem or SyncCursor or SyncLogEntry or LocalStatsCacheItem
+                or LiveOutboxItem or SyncDeferredPullItem)
+                continue;
+            return true;
+        }
+
+        return false;
     }
 
     private void StampLeagueId()
@@ -407,7 +440,12 @@ public sealed class JplDbContext : DbContext
             Expression body = Expression.Equal(leagueId, currentLeagueId);
             var isDeleted = type.FindProperty("IsDeleted");
             if (isDeleted?.ClrType == typeof(bool))
-                body = Expression.AndAlso(body, Expression.Not(Expression.Property(parameter, "IsDeleted")));
+            {
+                // (IncludeSoftDeleted || !row.IsDeleted) — league isolation always stays on.
+                var includeDeleted = Expression.Property(Expression.Constant(this), nameof(IncludeSoftDeleted));
+                body = Expression.AndAlso(body,
+                    Expression.OrElse(includeDeleted, Expression.Not(Expression.Property(parameter, "IsDeleted"))));
+            }
 
             modelBuilder.Entity(type.ClrType).HasQueryFilter(Expression.Lambda(body, parameter));
         }

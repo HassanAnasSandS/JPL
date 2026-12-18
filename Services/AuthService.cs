@@ -238,7 +238,9 @@ public sealed class AuthService : IAuthService
 
     public AuthSession? Current => _current;
     public bool IsAuthenticated => _current is not null;
-    public bool CanWrite => _current?.CanWriteLeague(_league.CurrentLeagueId) == true;
+    /// <summary>League Admin on their own league, unless the league subscription has expired (read-only).</summary>
+    public bool CanWrite => _current?.CanWriteLeague(_league.CurrentLeagueId) == true
+                            && !LeagueSubscriptionState.IsReadOnly(_league.CurrentLeagueId);
 
     public void RestoreLocalSession()
     {
@@ -411,6 +413,9 @@ public sealed class AuthService : IAuthService
                 role = NormalizeBuiltInRole(remote.Username, role);
 
                 _current = new AuthSession(remote.UserId, remote.Username, role, remote.LeagueId, remote.WhatsAppNumber);
+                if (remote.LeagueId is Guid subscriptionLeague && remote.Subscription is { } sub)
+                    LeagueSubscriptionState.Update(subscriptionLeague,
+                        new LeagueSubscriptionInfo(sub.ExpiresOn, sub.GraceEndsOn, sub.TrialEndsOn));
                 PersistSession(_current, remote.Token);
                 ApplyLeagueAfterLogin(_current, remote.LeagueName);
                 ApplyModuleGates();
@@ -451,7 +456,19 @@ public sealed class AuthService : IAuthService
         // in-flight run keeps going with an empty (or the next admin's) league filter and token.
         await _lifetime.EndSessionAsync().ConfigureAwait(true);
 
+        // End the session on the server too (fire-and-forget; never blocks or fails logout).
+        var endingToken = _tokens.Token;
+        if (!string.IsNullOrWhiteSpace(endingToken))
+        {
+            _ = Task.Run(async () =>
+            {
+                using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(8));
+                await _api.LogoutAsync(endingToken, cts.Token).ConfigureAwait(false);
+            });
+        }
+
         _current = null;
+        DataFreshness.Bump();
         _matchSquadCache.ClearAll();
         LiveMasterNames.ClearCache();
         _databaseScope.Clear();
@@ -471,8 +488,12 @@ public sealed class AuthService : IAuthService
 
     public void EnsureCanWrite()
     {
-        if (!CanWrite)
-            throw new UnauthorizedAccessException("Read-only user cannot create, edit, or delete.");
+        if (CanWrite)
+            return;
+        if (_current?.CanWriteLeague(_league.CurrentLeagueId) == true
+            && LeagueSubscriptionState.Evaluate(_league.CurrentLeagueId) is { IsReadOnly: true } expired)
+            throw new UnauthorizedAccessException(expired.Message);
+        throw new UnauthorizedAccessException("Read-only user cannot create, edit, or delete.");
     }
 
     public void EnsureCanManageUsers()
@@ -800,31 +821,21 @@ public sealed class AuthService : IAuthService
         }
     }
 
+    /// <summary>
+    /// Keeps only the platform admin as SuperAdmin in the offline login cache. No password is
+    /// shipped in the app: the SuperAdmin signs in online once and <see cref="CacheLocalLoginAsync"/>
+    /// stores the hash. (This used to re-hash a hard-coded password with PBKDF2 on every launch.)
+    /// </summary>
     private async Task EnsureSoleSuperAdminAsync(JplDbContext db, CancellationToken ct)
     {
-        const string username = "HassanAnas";
-        const string password = "Qwerty123@";
+        const string username = PlatformAdmin.Username;
 
         var existing = await db.Users.FirstOrDefaultAsync(u => u.Username == username, ct).ConfigureAwait(false);
-        if (existing is null)
-        {
-            var user = new AppUser
-            {
-                Username = username,
-                Role = AppRole.SuperAdmin,
-                LeagueId = null,
-                IsActive = true,
-                CreatedAtUtc = DateTime.Now
-            };
-            user.PasswordHash = _hasher.HashPassword(user, password);
-            db.Users.Add(user);
-        }
-        else
+        if (existing is not null)
         {
             existing.Role = AppRole.SuperAdmin;
             existing.LeagueId = null;
             existing.IsActive = true;
-            existing.PasswordHash = _hasher.HashPassword(existing, password);
         }
 
         var others = await db.Users

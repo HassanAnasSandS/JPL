@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Cors;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using JPL.Api.Contracts;
@@ -8,6 +9,7 @@ using JPL.Api.Services;
 namespace JPL.Api.Controllers;
 
 [ApiController]
+[EnableCors(Program.PublicCorsPolicy)]
 public sealed class LiveWatchController : ControllerBase
 {
     private readonly IApiDbFactory _dbs;

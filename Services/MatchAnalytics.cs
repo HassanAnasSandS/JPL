@@ -6,6 +6,8 @@ public sealed class ChartPoint
 {
     public double X { get; set; }
     public double Y { get; set; }
+    /// <summary>A wicket fell on this ball.</summary>
+    public bool IsWicket { get; set; }
 }
 
 public sealed class ChartSeriesData
@@ -155,6 +157,8 @@ public static class MatchAnalyticsBuilder
             new PhaseAcc("Death", $"{deathStart}–{oversLimit}")
         };
 
+        int PhaseOf(int over) => over + 1 <= ppEnd ? 0 : over + 1 >= deathStart ? 2 : 1;
+
         inn.Worm.Add(new ChartPoint());
         string Name(Guid id) => names.GetValueOrDefault(id, "Batter");
 
@@ -203,11 +207,7 @@ public static class MatchAnalyticsBuilder
                 overRuns.TryGetValue(overNo, out var ov);
                 overRuns[overNo] = (ov.Runs + scored, ov.Wkts + (d.IsWicket ? 1 : 0));
 
-                var displayOver = overNo + 1;
-                var phase = displayOver <= ppEnd ? 0 : displayOver >= deathStart ? 2 : 1;
-                phases[phase].Runs += scored;
-                phases[phase].Wkts += d.IsWicket ? 1 : 0;
-                phases[phase].Balls++;
+                phases[PhaseOf(overNo)].Balls++;
             }
             else
             {
@@ -216,8 +216,13 @@ public static class MatchAnalyticsBuilder
                 overRuns[overNo] = (ov.Runs + scored, ov.Wkts + (d.IsWicket ? 1 : 0));
             }
 
+            // Wides and no-balls count too, so the phases add up to the total.
+            var current = phases[PhaseOf(Math.Max(d.OverNumber, 0))];
+            current.Runs += scored;
+            current.Wkts += d.IsWicket ? 1 : 0;
+
             var x = legal / 6.0;
-            inn.Worm.Add(new ChartPoint { X = x, Y = total });
+            inn.Worm.Add(new ChartPoint { X = x, Y = total, IsWicket = d.IsWicket });
             if (legal > 0)
                 inn.RunRateLine.Add(new ChartPoint { X = x, Y = total * 6.0 / legal });
 

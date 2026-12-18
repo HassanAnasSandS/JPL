@@ -101,8 +101,26 @@ public sealed class LeagueDatabaseManager
 
     public ApiDbContext CreateForRequest(IApiLeagueScope scope)
     {
-        EnsureSyncTablesForConnection(ResolveConnection(scope.CurrentLeagueId), scope.CurrentLeagueId);
-        return CreateContext(ResolveConnection(scope.CurrentLeagueId), scope);
+        // League data must never fall back to a shared database: a request without a
+        // league, or for a league this server does not know, is refused instead of being
+        // read from / written to the master catalog where leagues would mix.
+        var leagueId = scope.CurrentLeagueId;
+        if (leagueId == Guid.Empty)
+            throw new LeagueScopeException("Select a league first.");
+        if (!_databaseNames.ContainsKey(leagueId))
+        {
+            using var master = CreateMaster();
+            var known = master.Leagues.IgnoreQueryFilters().AsNoTracking()
+                .Where(l => l.Id == leagueId)
+                .Select(l => l.DatabaseName)
+                .FirstOrDefault();
+            Remember(leagueId, known);
+            if (!_databaseNames.ContainsKey(leagueId))
+                throw new LeagueScopeException("This league was not found.");
+        }
+
+        EnsureSyncTablesForConnection(ResolveConnection(leagueId), leagueId);
+        return CreateContext(ResolveConnection(leagueId), scope);
     }
 
     /// <summary>
@@ -194,6 +212,9 @@ public sealed class LeagueDatabaseManager
         };
 
         var baseName = NameFor(leagueId, leagueName);
+        // A name in Urdu or another script gives no safe database name: use the league id instead.
+        if (!SafeName.IsMatch(baseName))
+            baseName = NameFor(leagueId);
         string? dbName = null;
         for (var i = 1; i <= 50 && dbName is null; i++)
         {
@@ -322,6 +343,7 @@ public sealed class LeagueDatabaseManager
         await EnsureScoringOwnerColumnsAsync(dbName, ct).ConfigureAwait(false);
         await EnsureShotZoneColumnAsync(dbName, ct).ConfigureAwait(false);
         await EnsureNetSessionTablesAsync(dbName, ct).ConfigureAwait(false);
+        await EnsureNetSessionOwnerColumnsAsync(dbName, ct).ConfigureAwait(false);
         await EnsureDroppedCatchColumnAsync(dbName, ct).ConfigureAwait(false);
         await EnsureSeriesTablesAsync(dbName, ct).ConfigureAwait(false);
         await EnsureFormatsAsync(dbName, ct).ConfigureAwait(false);
@@ -1081,6 +1103,42 @@ public sealed class LeagueDatabaseManager
     }
 
     /// <summary>EnsureCreated does not add tables to existing league catalogs.</summary>
+    /// <summary>Net Practice: same admin + same device that started the session.</summary>
+    private async Task EnsureNetSessionOwnerColumnsAsync(string dbName, CancellationToken ct)
+    {
+        if (_sqlServer)
+        {
+            if (!SafeName.IsMatch(dbName))
+                return;
+            await using var conn = new SqlConnection(ToConnection(dbName));
+            await conn.OpenAsync(ct).ConfigureAwait(false);
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = """
+                IF COL_LENGTH(N'dbo.NetSessions', N'StartedByUserId') IS NULL
+                    ALTER TABLE dbo.NetSessions ADD StartedByUserId uniqueidentifier NULL;
+                IF COL_LENGTH(N'dbo.NetSessions', N'StartedOnDeviceId') IS NULL
+                    ALTER TABLE dbo.NetSessions ADD StartedOnDeviceId uniqueidentifier NULL;
+                """;
+            await cmd.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        foreach (var column in new[] { "StartedByUserId", "StartedOnDeviceId" })
+        {
+            try
+            {
+                await using var db = CreateContext(ToConnection(dbName), Guid.Empty);
+                await db.Database.ExecuteSqlRawAsync(
+                        $"ALTER TABLE \"NetSessions\" ADD COLUMN \"{column}\" TEXT NULL;", ct)
+                    .ConfigureAwait(false);
+            }
+            catch
+            {
+                /* already exists */
+            }
+        }
+    }
+
     private async Task EnsureNetSessionTablesAsync(string dbName, CancellationToken ct)
     {
         if (_sqlServer)

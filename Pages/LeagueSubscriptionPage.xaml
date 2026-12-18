@@ -1,0 +1,188 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:JPL.ViewModels"
+             x:Class="JPL.Pages.LeagueSubscriptionPage"
+             x:DataType="vm:LeagueSubscriptionViewModel"
+             Title="{Binding Title}"
+             HideSoftInputOnTapped="True">
+
+    <ScrollView VerticalOptions="Fill"
+                VerticalScrollBarVisibility="Default"
+                HorizontalScrollBarVisibility="Never">
+        <VerticalStackLayout Padding="{OnIdiom Phone=14, Default=24}" MaximumWidthRequest="680" Spacing="14" VerticalOptions="Start">
+
+            <!-- Current status -->
+            <Border Style="{StaticResource CardBorder}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="{Binding LeagueName}"
+                           FontSize="20"
+                           FontFamily="OpenSansSemibold"
+                           Style="{StaticResource BodyLabel}" />
+                    <Border Padding="10,3"
+                            StrokeThickness="0"
+                            HorizontalOptions="Start"
+                            BackgroundColor="{Binding StatusColor}">
+                        <Border.StrokeShape>
+                            <RoundRectangle CornerRadius="9" />
+                        </Border.StrokeShape>
+                        <Label Text="{Binding PhaseText}"
+                               FontSize="12"
+                               FontFamily="OpenSansSemibold"
+                               TextColor="White" />
+                    </Border>
+                    <Label Text="{Binding StatusMessage}"
+                           FontSize="14"
+                           Style="{StaticResource BodyLabel}" />
+                    <Label Text="{Binding DatesText}"
+                           FontSize="12"
+                           Style="{StaticResource MutedLabel}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Record a payment -->
+            <Border Style="{StaticResource CardBorder}">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Record a payment" Style="{StaticResource SectionLabel}" />
+                    <Label Text="Enter fees you received outside the app. The league is renewed as soon as you save."
+                           FontSize="12"
+                           Style="{StaticResource MutedLabel}" />
+
+                    <Label Text="Amount received (PKR) *" FontSize="13" Style="{StaticResource BodyLabel}" />
+                    <Entry Placeholder="e.g. 12000"
+                           Text="{Binding AmountText}"
+                           Keyboard="Numeric"
+                           MaxLength="12"
+                           FontSize="16" />
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Received on *" FontSize="13" Style="{StaticResource BodyLabel}" />
+                            <DatePicker Date="{Binding PaidOn}"
+                                        MaximumDate="{Binding Today}"
+                                        Format="dd MMM yyyy" />
+                        </VerticalStackLayout>
+                        <VerticalStackLayout Grid.Column="1" Spacing="4">
+                            <Label Text="Received by *" FontSize="13" Style="{StaticResource BodyLabel}" />
+                            <Picker ItemsSource="{Binding Methods}"
+                                    SelectedItem="{Binding SelectedMethod}"
+                                    Title="Method" />
+                        </VerticalStackLayout>
+                    </Grid>
+
+                    <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                        <VerticalStackLayout Spacing="4">
+                            <Label Text="Covers" FontSize="13" Style="{StaticResource BodyLabel}" />
+                            <Picker ItemsSource="{Binding YearOptions}"
+                                    SelectedIndex="{Binding YearsIndex}"
+                                    Title="Years" />
+                        </VerticalStackLayout>
+                        <VerticalStackLayout Grid.Column="1" Spacing="4">
+                            <Label Text="Receipt / transaction ref" FontSize="13" Style="{StaticResource BodyLabel}" />
+                            <Entry Placeholder="optional"
+                                   Text="{Binding Reference}"
+                                   MaxLength="100" />
+                        </VerticalStackLayout>
+                    </Grid>
+
+                    <Entry Placeholder="Notes (optional)"
+                           Text="{Binding Notes}"
+                           MaxLength="500" />
+
+                    <Label Text="{Binding CoverPreview}"
+                           FontSize="12"
+                           FontFamily="OpenSansSemibold"
+                           TextColor="{StaticResource TextPrimary}" />
+
+                    <Button Text="Record payment"
+                            Style="{StaticResource GoldButton}"
+                            HeightRequest="48"
+                            IsEnabled="{Binding CanSave}"
+                            Command="{Binding AddPaymentCommand}" />
+                </VerticalStackLayout>
+            </Border>
+
+            <ActivityIndicator IsRunning="{Binding IsBusy}"
+                               IsVisible="{Binding IsBusy}" />
+            <Label Text="{Binding SuccessMessage}"
+                   TextColor="{StaticResource Success}"
+                   FontFamily="OpenSansSemibold"
+                   FontSize="13" />
+            <Label Text="{Binding ErrorMessage}"
+                   TextColor="{StaticResource Danger}"
+                   FontSize="13" />
+
+            <!-- History -->
+            <Border Style="{StaticResource CardBorder}">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Payment history" Style="{StaticResource SectionLabel}" />
+                    <Label Text="No payments recorded yet."
+                           IsVisible="{Binding HasNoPayments}"
+                           FontSize="12"
+                           Style="{StaticResource MutedLabel}" />
+                    <VerticalStackLayout Spacing="8" BindableLayout.ItemsSource="{Binding Payments}">
+                        <BindableLayout.ItemTemplate>
+                            <DataTemplate x:DataType="vm:SubscriptionPaymentRow">
+                                <Border StrokeThickness="1"
+                                        Stroke="{StaticResource Outline}"
+                                        Padding="12"
+                                        Opacity="{Binding RowOpacity}">
+                                    <Border.StrokeShape>
+                                        <RoundRectangle CornerRadius="10" />
+                                    </Border.StrokeShape>
+                                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                                        <VerticalStackLayout Spacing="2">
+                                            <Label Text="{Binding AmountText}"
+                                                   FontSize="16"
+                                                   FontFamily="OpenSansSemibold"
+                                                   Style="{StaticResource BodyLabel}" />
+                                            <Label Text="{Binding PaidText}"
+                                                   FontSize="12"
+                                                   Style="{StaticResource BodyLabel}" />
+                                            <Label Text="{Binding PeriodText}"
+                                                   FontSize="12"
+                                                   Style="{StaticResource MutedLabel}" />
+                                            <Label Text="{Binding Notes}"
+                                                   IsVisible="{Binding HasNotes}"
+                                                   FontSize="12"
+                                                   Style="{StaticResource MutedLabel}" />
+                                            <Label Text="{Binding VoidText}"
+                                                   IsVisible="{Binding IsVoided}"
+                                                   FontSize="12"
+                                                   FontFamily="OpenSansSemibold"
+                                                   TextColor="{StaticResource Danger}" />
+                                        </VerticalStackLayout>
+                                        <Button Grid.Column="1"
+                                                Text="Cancel"
+                                                VerticalOptions="Start"
+                                                IsVisible="{Binding CanVoid}"
+                                                Command="{Binding VoidCommand, Source={RelativeSource AncestorType={x:Type vm:LeagueSubscriptionViewModel}}, x:DataType=vm:LeagueSubscriptionViewModel}"
+                                                CommandParameter="{Binding .}" Style="{StaticResource TonalButton}" />
+                                    </Grid>
+                                </Border>
+                            </DataTemplate>
+                        </BindableLayout.ItemTemplate>
+                    </VerticalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+
+            <!-- Trial -->
+            <Border Style="{StaticResource CardBorder}">
+                <VerticalStackLayout Spacing="10">
+                    <Label Text="Free trial" Style="{StaticResource SectionLabel}" />
+                    <Label Text="New leagues get 6 months free. Extend it here for a goodwill period if needed."
+                           FontSize="12"
+                           Style="{StaticResource MutedLabel}" />
+                    <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                        <DatePicker Date="{Binding TrialEndsOn}" Format="dd MMM yyyy" VerticalOptions="Center" />
+                        <Button Grid.Column="1"
+                                Text="Save trial date"
+                                Style="{StaticResource OutlineButton}"
+                                IsEnabled="{Binding CanSave}"
+                                Command="{Binding SetTrialCommand}" />
+                    </Grid>
+                </VerticalStackLayout>
+            </Border>
+        </VerticalStackLayout>
+    </ScrollView>
+</ContentPage>

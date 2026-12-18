@@ -1,3 +1,4 @@
+using JPL.Services;
 using JPL.ViewModels;
 
 namespace JPL.Pages;
@@ -5,6 +6,7 @@ namespace JPL.Pages;
 public partial class TournamentsPage : ContentPage
 {
     private readonly TournamentsViewModel _vm;
+    private readonly RefreshGate _refresh = new();
 
     public TournamentsPage(TournamentsViewModel vm)
     {
@@ -15,7 +17,7 @@ public partial class TournamentsPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        PageSafe.Run(() => _vm.LoadCommand.ExecuteAsync(null));
+        PageSafe.Run(() => _refresh.RunIfStaleAsync(() => _vm.LoadCommand.ExecuteAsync(null), () => string.IsNullOrEmpty(_vm.ErrorMessage)));
     }
 
     private void OnAddClicked(object? sender, EventArgs e)
@@ -40,11 +42,5 @@ public partial class TournamentsPage : ContentPage
     {
         if (sender is Button { CommandParameter: TournamentRow row })
             PageSafe.Run(() => _vm.DeleteCommand.ExecuteAsync(row));
-    }
-
-    private void OnSyncClicked(object? sender, EventArgs e)
-    {
-        if (sender is Button { CommandParameter: TournamentRow row })
-            PageSafe.Run(() => _vm.SyncCommand.ExecuteAsync(row));
     }
 }

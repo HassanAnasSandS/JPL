@@ -1,13 +1,23 @@
 using System.Windows.Input;
+using Microsoft.Maui.Controls.Shapes;
 
 namespace JPL.Controls;
 
+/// <summary>
+/// "Filters" button plus the sheet it opens: from the bottom on a phone, from the right on a wide window.
+/// The sheet is drawn over the page itself (no modal page), and its content only joins the page
+/// when it is first opened, so list pages load without the cost of hidden filter controls.
+/// </summary>
 [ContentProperty(nameof(DrawerContent))]
 public partial class FilterDrawer : ContentView
 {
+    private const double WideWidth = 720;
+    private const double PanelWidth = 420;
+    private const uint OpenMs = 220;
+    private const uint CloseMs = 160;
+
     public static readonly BindableProperty IsOpenProperty =
-        BindableProperty.Create(nameof(IsOpen), typeof(bool), typeof(FilterDrawer), false,
-            propertyChanged: OnChromeChanged);
+        BindableProperty.Create(nameof(IsOpen), typeof(bool), typeof(FilterDrawer), false);
 
     public static readonly BindableProperty HasActiveFiltersProperty =
         BindableProperty.Create(nameof(HasActiveFilters), typeof(bool), typeof(FilterDrawer), false,
@@ -18,43 +28,62 @@ public partial class FilterDrawer : ContentView
             propertyChanged: OnChromeChanged);
 
     public static readonly BindableProperty ApplyCommandProperty =
-        BindableProperty.Create(nameof(ApplyCommand), typeof(ICommand), typeof(FilterDrawer),
-            propertyChanged: OnChromeChanged);
+        BindableProperty.Create(nameof(ApplyCommand), typeof(ICommand), typeof(FilterDrawer));
 
     public static readonly BindableProperty ApplyButtonTextProperty =
-        BindableProperty.Create(nameof(ApplyButtonText), typeof(string), typeof(FilterDrawer), "Search",
-            propertyChanged: OnChromeChanged);
+        BindableProperty.Create(nameof(ApplyButtonText), typeof(string), typeof(FilterDrawer), "Search");
 
     public static readonly BindableProperty DrawerContentProperty =
-        BindableProperty.Create(nameof(DrawerContent), typeof(View), typeof(FilterDrawer),
-            propertyChanged: (b, _, n) => ((FilterDrawer)b).AttachDrawerContent(n as View));
+        BindableProperty.Create(nameof(DrawerContent), typeof(View), typeof(FilterDrawer));
 
-    private Grid? _closedBar;
-    private Border? _openPanel;
-    private Button? _openButton;
-    private Button? _closedClearButton;
-    private Button? _openClearButton;
-    private Button? _applyButton;
-    private ContentView? _drawerHost;
-    private ContentPage? _modalPage;
-    private Page? _toolbarOwner;
-    private ToolbarItem? _toolbarFilter;
-    private View? _modalContent;
-    private object? _modalBindingContext;
-    private bool _chromeReady;
+    private static WeakReference<FilterDrawer>? _current;
+
+    private readonly Border _button;
+    private readonly AppIcon _icon;
+    private readonly Ellipse _dot;
+    private readonly Border _clearButton;
+
+    private Grid? _overlay;
+    private BoxView? _scrim;
+    private Border? _sheet;
+    private bool _wide;
+    private bool _moving;
 
     public FilterDrawer()
     {
         InitializeComponent();
-        BuildChrome();
-        AttachDrawerContent(DrawerContent);
-        RefreshChrome();
-    }
 
-    protected override void OnParentSet()
-    {
-        base.OnParentSet();
-        UpdateToolbarFilter();
+        _icon = new AppIcon { Glyph = "filter", Size = 18 };
+        _dot = new Ellipse
+        {
+            WidthRequest = 8,
+            HeightRequest = 8,
+            Fill = new SolidColorBrush(Theme.Palette.Get("Secondary")),
+            VerticalOptions = LayoutOptions.Center,
+            IsVisible = false
+        };
+        var row = new HorizontalStackLayout { Spacing = 8, Children = { _icon } };
+        if (DeviceInfo.Idiom != DeviceIdiom.Phone)
+        {
+            row.Add(new Label
+            {
+                Text = "Filters",
+                Style = Theme.Palette.GetStyle("ValueLabel"),
+                VerticalOptions = LayoutOptions.Center
+            });
+        }
+        row.Add(_dot);
+        _button = Pill(row, "Open filters", () => _ = OpenAsync());
+        _clearButton = Pill(new AppIcon { Glyph = "close", Size = 16 }, "Clear filters", Clear);
+
+        Content = new HorizontalStackLayout
+        {
+            Spacing = 8,
+            HorizontalOptions = LayoutOptions.End,
+            Children = { _clearButton, _button }
+        };
+        Unloaded += (_, _) => Remove();
+        RefreshChrome();
     }
 
     public bool IsOpen
@@ -93,328 +122,271 @@ public partial class FilterDrawer : ContentView
         set => SetValue(DrawerContentProperty, value);
     }
 
+    /// <summary>Back button: closes the open sheet. False when no sheet is open.</summary>
+    public static bool TryCloseCurrent()
+    {
+        if (_current is null || !_current.TryGetTarget(out var drawer) || !drawer.IsOpen)
+            return false;
+        _ = drawer.CloseAsync();
+        return true;
+    }
+
     private static void OnChromeChanged(BindableObject b, object? o, object? n)
         => ((FilterDrawer)b).RefreshChrome();
 
-    private async void OnOpenClicked(object? sender, EventArgs e)
+    private void RefreshChrome()
     {
-        if (IsOpen || DrawerContent is null)
+        if (_clearButton is null)
             return;
-
-        var owner = GetParentPage();
-        var navigation = owner?.Navigation ?? Shell.Current?.Navigation;
-        if (navigation is null)
-            return;
-
-        _modalContent = DrawerContent;
-        _modalBindingContext = BindingContext;
-        _modalContent.BindingContext = _modalBindingContext;
-
-        var title = new Label
-        {
-            Text = "Filters",
-            FontAttributes = FontAttributes.Bold,
-            FontSize = 18,
-            VerticalOptions = LayoutOptions.Center,
-            TextColor = TryColor("Primary", Color.FromArgb("#0D1B2A"))
-        };
-        var close = new Button
-        {
-            Text = "Close",
-            Style = TryStyle("GhostButton"),
-            Padding = new Thickness(12, 8)
-        };
-        close.Clicked += OnCloseClicked;
-
-        var header = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
-        header.Add(title);
-        header.Add(close, 1);
-
-        var scroll = new ScrollView { Content = _modalContent };
-        var clear = new Button
-        {
-            Text = "Clear",
-            Style = TryStyle("GhostButton"),
-            IsVisible = ClearCommand is not null
-        };
-        clear.Clicked += OnClearClicked;
-        var apply = GoldButton(string.IsNullOrWhiteSpace(ApplyButtonText) ? "Search" : ApplyButtonText, OnApplyClicked);
-        apply.IsVisible = ApplyCommand is not null;
-        var done = new Button { Text = "Done", Style = TryStyle("OutlineButton"), Padding = new Thickness(12, 8) };
-        done.Clicked += OnCloseClicked;
-
-        var footer = new Grid { ColumnSpacing = 8 };
-        footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        footer.Add(apply);
-        footer.Add(clear, 1);
-        footer.Add(done, 2);
-
-        var card = new Border
-        {
-            Style = TryStyle("CardBorder"),
-            Padding = 14,
-            VerticalOptions = LayoutOptions.Center,
-            HorizontalOptions = LayoutOptions.Fill,
-            Margin = new Thickness(18),
-            MaximumHeightRequest = DeviceDisplay.MainDisplayInfo.Height / DeviceDisplay.MainDisplayInfo.Density * 0.85,
-            Content = new VerticalStackLayout { Spacing = 12, Children = { header, scroll, footer } }
-        };
-        _modalPage = new ContentPage
-        {
-            BackgroundColor = Color.FromArgb("#99000000"),
-            BindingContext = _modalBindingContext,
-            Content = new Grid { Children = { card } }
-        };
-        _modalPage.Disappearing += OnModalDisappearing;
-        IsOpen = true;
-        _drawerHost!.Content = null;
-        try
-        {
-            await navigation.PushModalAsync(_modalPage);
-        }
-        catch
-        {
-            RestoreModalContent();
-            throw;
-        }
+        var on = HasActiveFilters;
+        _dot.IsVisible = on;
+        _clearButton.IsVisible = on && ClearCommand is not null;
+        _button.BackgroundColor = Theme.Palette.Get(on ? "AccentSoft" : "CardBackground");
+        _button.Stroke = new SolidColorBrush(Theme.Palette.Get(on ? "Secondary" : "Outline"));
+        _icon.Color = Theme.Palette.Get(on ? "AccentText" : "TextPrimary");
     }
 
-    private async void OnCloseClicked(object? sender, EventArgs e)
+    private static Border Pill(View content, string description, Action tapped)
     {
-        if (_modalPage is null)
+        content.VerticalOptions = LayoutOptions.Center;
+        content.HorizontalOptions = LayoutOptions.Center;
+        var pill = new Border
         {
-            IsOpen = false;
-            return;
-        }
-
-        var page = _modalPage;
-        var navigation = page.Navigation;
-        if (navigation is not null)
-            await navigation.PopModalAsync();
-        RestoreModalContent();
+            Stroke = new SolidColorBrush(Theme.Palette.Get("Outline")),
+            BackgroundColor = Theme.Palette.Get("CardBackground"),
+            StrokeShape = new RoundRectangle { CornerRadius = 12 },
+            Padding = new Thickness(14, 0),
+            HeightRequest = 48,
+            MinimumWidthRequest = 46,
+            Content = content
+        };
+        SemanticProperties.SetDescription(pill, description);
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, _) => tapped();
+        pill.GestureRecognizers.Add(tap);
+        return pill;
     }
 
-    private void OnClearClicked(object? sender, EventArgs e)
+    private void Clear()
     {
         if (ClearCommand?.CanExecute(null) == true)
             ClearCommand.Execute(null);
     }
 
-    private void OnApplyClicked(object? sender, EventArgs e)
+    private async Task OpenAsync()
     {
-        if (ApplyCommand?.CanExecute(null) == true)
-            ApplyCommand.Execute(null);
-        OnCloseClicked(sender, e);
-    }
-
-    private void AttachDrawerContent(View? view)
-    {
-        if (_drawerHost is null)
+        if (_moving || IsOpen || DrawerContent is null || FindPage() is not { } page)
             return;
-        _drawerHost.Content = view;
-    }
-
-    private void BuildChrome()
-    {
-        _openButton = new Button
-        {
-            Text = "Filters",
-            Style = TryStyle("GhostButton"),
-            Padding = new Thickness(16, 10),
-            FontAttributes = FontAttributes.Bold,
-            HorizontalOptions = LayoutOptions.End
-        };
-        _openButton.Clicked += OnOpenClicked;
-
-        _closedClearButton = new Button
-        {
-            Text = "Clear",
-            Style = TryStyle("GhostButton"),
-            Padding = new Thickness(12, 8),
-            IsVisible = false
-        };
-        _closedClearButton.Clicked += OnClearClicked;
-
-        _closedBar = new Grid { ColumnSpacing = 8 };
-        _closedBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        _closedBar.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        _closedBar.Add(_closedClearButton);
-        _closedBar.Add(_openButton, 1);
-
-        var title = new Label
-        {
-            Text = "Filters",
-            FontAttributes = FontAttributes.Bold,
-            FontSize = 16,
-            VerticalOptions = LayoutOptions.Center,
-            TextColor = TryColor("Primary", Color.FromArgb("#0D1B2A"))
-        };
-        var closeTop = new Button
-        {
-            Text = "Close",
-            Style = TryStyle("GhostButton"),
-            Padding = new Thickness(12, 8),
-            FontAttributes = FontAttributes.Bold
-        };
-        closeTop.Clicked += OnCloseClicked;
-
-        var header = new Grid { ColumnSpacing = 8 };
-        header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        header.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        header.Add(title);
-        header.Add(closeTop, 1);
-
-        _drawerHost = new ContentView();
-        var body = new ScrollView { MaximumHeightRequest = 420, Content = _drawerHost };
-
-        _applyButton = GoldButton("Search", OnApplyClicked);
-        _applyButton.IsVisible = false;
-        _openClearButton = new Button
-        {
-            Text = "Clear",
-            Style = TryStyle("GhostButton"),
-            Padding = new Thickness(12, 8)
-        };
-        _openClearButton.Clicked += OnClearClicked;
-        var doneBottom = new Button
-        {
-            Text = "Done",
-            Style = TryStyle("OutlineButton"),
-            Padding = new Thickness(12, 8)
-        };
-        doneBottom.Clicked += OnCloseClicked;
-
-        var footer = new Grid { ColumnSpacing = 8 };
-        footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
-        footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        footer.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Auto));
-        footer.Add(_applyButton);
-        footer.Add(_openClearButton, 1);
-        footer.Add(doneBottom, 2);
-
-        var openStack = new VerticalStackLayout { Spacing = 10 };
-        openStack.Add(header);
-        openStack.Add(body);
-        openStack.Add(footer);
-
-        // Filter content is hosted in a modal page so it does not consume list space.
-        _openPanel = new Border { IsVisible = false, Content = openStack };
-
-        var root = new VerticalStackLayout { Spacing = 8 };
-        root.Add(_closedBar);
-        root.Add(_openPanel);
-        Content = root;
-        _chromeReady = true;
-    }
-
-    private Button GoldButton(string text, EventHandler handler)
-    {
-        var button = new Button
-        {
-            Text = text,
-            Style = TryStyle("GoldButton"),
-            Padding = new Thickness(14, 8)
-        };
-        button.Clicked += handler;
-        return button;
-    }
-
-    private void RefreshChrome()
-    {
-        if (!_chromeReady || _closedBar is null || _openPanel is null)
+        if (FindHost(page) is not { } host)
             return;
 
-        _closedBar.IsVisible = _toolbarOwner is null && !IsOpen;
-        _openPanel.IsVisible = false;
-        if (_closedClearButton is not null)
-            _closedClearButton.IsVisible = !IsOpen && HasActiveFilters && ClearCommand is not null;
-        if (_openClearButton is not null)
-            _openClearButton.IsVisible = ClearCommand is not null;
-        if (_applyButton is not null)
+        _moving = true;
+        try
         {
-            _applyButton.IsVisible = ApplyCommand is not null;
-            _applyButton.Text = string.IsNullOrWhiteSpace(ApplyButtonText) ? "Search" : ApplyButtonText;
+            BuildOverlay(page, host);
+            IsOpen = true;
+            _current = new WeakReference<FilterDrawer>(this);
+            // Let the sheet lay out off-screen first, so the slide has no jump.
+            await Task.Delay(16);
+            await Task.WhenAll(
+                _scrim!.FadeTo(1, OpenMs, Easing.CubicOut),
+                _sheet!.TranslateTo(0, 0, OpenMs, Easing.CubicOut));
         }
-
-        if (_openButton is null)
-            return;
-        _openButton.Text = HasActiveFilters ? "Filters · On" : "Filters";
-        _openButton.FontAttributes = HasActiveFilters ? FontAttributes.Bold : FontAttributes.None;
-        _openButton.TextColor = HasActiveFilters
-            ? TryColor("Secondary", Color.FromArgb("#D4AF37"))
-            : TryColor("Primary", Color.FromArgb("#0D1B2A"));
-        if (_toolbarFilter is not null)
-            _toolbarFilter.Text = HasActiveFilters ? "Filters · On" : "Filters";
+        finally
+        {
+            _moving = false;
+        }
     }
 
-    private static Style? TryStyle(string key)
-        => Application.Current?.Resources.TryGetValue(key, out var value) == true && value is Style style
-            ? style
-            : null;
-
-    private static Color TryColor(string key, Color fallback)
-        => Application.Current?.Resources.TryGetValue(key, out var value) == true && value is Color color
-            ? color
-            : fallback;
-
-    private Page? GetParentPage()
+    private async Task CloseAsync()
     {
-        Element? current = this;
-        while (current is not null)
-        {
-            if (current is Page page)
-                return page;
-            current = current.Parent;
-        }
-        return null;
-    }
-
-    private void UpdateToolbarFilter()
-    {
-        var page = GetParentPage();
-        if (ReferenceEquals(page, _toolbarOwner))
+        if (_moving || !IsOpen || _sheet is null || _scrim is null)
             return;
 
-        if (_toolbarOwner is not null && _toolbarFilter is not null)
+        _moving = true;
+        try
         {
-            _toolbarFilter.Clicked -= OnOpenClicked;
-            _toolbarOwner.ToolbarItems.Remove(_toolbarFilter);
+            var (x, y) = HiddenOffset();
+            await Task.WhenAll(
+                _scrim.FadeTo(0, CloseMs, Easing.CubicIn),
+                _sheet.TranslateTo(x, y, CloseMs, Easing.CubicIn));
         }
-
-        _toolbarOwner = page;
-        _toolbarFilter = null;
-        if (_toolbarOwner is not null)
+        finally
         {
-            _toolbarFilter = new ToolbarItem
+            _moving = false;
+            Remove();
+        }
+    }
+
+    private (double X, double Y) HiddenOffset()
+        => _wide ? (PanelWidth + 24, 0) : (0, Math.Max(_sheet?.Height ?? 0, 480) + 24);
+
+    private void BuildOverlay(Page page, Grid host)
+    {
+        _wide = page.Width >= WideWidth;
+
+        _scrim = new BoxView { Color = Color.FromArgb("#990A121E"), Opacity = 0 };
+        var scrimTap = new TapGestureRecognizer();
+        scrimTap.Tapped += (_, _) => _ = CloseAsync();
+        _scrim.GestureRecognizers.Add(scrimTap);
+
+        var content = DrawerContent!;
+        content.BindingContext = BindingContext;
+        var scroll = new ScrollView
+        {
+            Content = content,
+            // What is left after the header, the footer and the paddings.
+            MaximumHeightRequest = Math.Max(180, _wide ? page.Height - 170 : page.Height * 0.86 - 190)
+        };
+
+        var body = new Grid
+        {
+            RowSpacing = 14,
+            RowDefinitions =
             {
-                Text = HasActiveFilters ? "Filters · On" : "Filters",
-                Order = ToolbarItemOrder.Primary,
-                Priority = 0
-            };
-            _toolbarFilter.Clicked += OnOpenClicked;
-            _toolbarOwner.ToolbarItems.Add(_toolbarFilter);
-        }
-        RefreshChrome();
+                new RowDefinition(GridLength.Auto),
+                new RowDefinition(_wide ? GridLength.Star : GridLength.Auto),
+                new RowDefinition(GridLength.Auto)
+            }
+        };
+        body.Add(BuildHeader(), 0, 0);
+        body.Add(scroll, 0, 1);
+        body.Add(BuildFooter(), 0, 2);
+
+        _sheet = new Border
+        {
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = _wide ? new CornerRadius(20, 0, 20, 0) : new CornerRadius(20) },
+            BackgroundColor = Theme.Palette.Get("CardBackground"),
+            Padding = new Thickness(20, 18),
+            Margin = new Thickness(_wide ? 0 : 8),
+            HorizontalOptions = _wide ? LayoutOptions.End : LayoutOptions.Fill,
+            VerticalOptions = _wide ? LayoutOptions.Fill : LayoutOptions.End,
+            BindingContext = BindingContext,
+            Content = body
+        };
+        if (_wide)
+            _sheet.WidthRequest = PanelWidth;
+        // Taps on the sheet must not reach the scrim below it.
+        _sheet.GestureRecognizers.Add(new TapGestureRecognizer());
+
+        var (x, y) = HiddenOffset();
+        _sheet.TranslationX = x;
+        _sheet.TranslationY = y;
+
+        var pad = host.Padding;
+        _overlay = new Grid
+        {
+            ZIndex = 1000,
+            IsClippedToBounds = true,
+            Margin = new Thickness(-pad.Left, -pad.Top, -pad.Right, -pad.Bottom),
+            Children = { _scrim, _sheet }
+        };
+        Grid.SetRowSpan(_overlay, Math.Max(1, host.RowDefinitions.Count));
+        Grid.SetColumnSpan(_overlay, Math.Max(1, host.ColumnDefinitions.Count));
+        host.Children.Add(_overlay);
     }
 
-    private void RestoreModalContent()
+    private Grid BuildHeader()
     {
-        if (_modalContent is not null)
+        var close = new Border
         {
-            _modalContent.BindingContext = _modalBindingContext;
-            _drawerHost!.Content = _modalContent;
+            WidthRequest = 40,
+            HeightRequest = 40,
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 12 },
+            BackgroundColor = Theme.Palette.Get("SurfaceMuted"),
+            Content = new AppIcon { Glyph = "close", Size = 16, Color = Theme.Palette.Get("TextPrimary") }
+        };
+        SemanticProperties.SetDescription(close, "Close filters");
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += (_, _) => _ = CloseAsync();
+        close.GestureRecognizers.Add(tap);
+
+        var header = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }
+        };
+        header.Add(new Label
+        {
+            Text = "Filters",
+            Style = Theme.Palette.GetStyle("PageTitle"),
+            VerticalOptions = LayoutOptions.Center
+        });
+        header.Add(close, 1);
+        return header;
+    }
+
+    private Grid BuildFooter()
+    {
+        var clear = new Button
+        {
+            Text = "Clear all",
+            Style = Theme.Palette.GetStyle("GhostButton"),
+            MinimumHeightRequest = 48,
+            IsVisible = ClearCommand is not null
+        };
+        clear.Clicked += (_, _) => Clear();
+
+        var apply = new Button
+        {
+            Text = ApplyCommand is null ? "Show results" :
+                string.IsNullOrWhiteSpace(ApplyButtonText) ? "Search" : ApplyButtonText,
+            Style = Theme.Palette.GetStyle("GoldButton"),
+            MinimumHeightRequest = 48
+        };
+        apply.Clicked += (_, _) =>
+        {
+            if (ApplyCommand?.CanExecute(null) == true)
+                ApplyCommand.Execute(null);
+            _ = CloseAsync();
+        };
+
+        var footer = new Grid
+        {
+            ColumnSpacing = 10,
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) }
+        };
+        footer.Add(clear);
+        footer.Add(apply, 1);
+        return footer;
+    }
+
+    private void Remove()
+    {
+        if (_overlay is not null)
+        {
+            // Free the filter controls so the next open can host them again.
+            if (DrawerContent?.Parent is ScrollView scroll)
+                scroll.Content = null;
+            (_overlay.Parent as Grid)?.Children.Remove(_overlay);
         }
-        _modalPage = null;
-        _modalContent = null;
-        _modalBindingContext = null;
+        _overlay = null;
+        _scrim = null;
+        _sheet = null;
         IsOpen = false;
     }
 
-    private void OnModalDisappearing(object? sender, EventArgs e)
+    private Page? FindPage()
     {
-        if (_modalPage is not null)
-            RestoreModalContent();
+        for (Element? current = this; current is not null; current = current.Parent)
+            if (current is Page page)
+                return page;
+        return null;
+    }
+
+    private static Grid? FindHost(Page page)
+    {
+        if (page is not ContentPage content)
+            return null;
+        if (content.Content is Grid grid)
+            return grid;
+        if (content.Content is not { } old)
+            return null;
+        // Rare: the page has no Grid at its root. Wrap it once, so the sheet has somewhere to sit.
+        var host = new Grid();
+        content.Content = host;
+        host.Children.Add(old);
+        return host;
     }
 }

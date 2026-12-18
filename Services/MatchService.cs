@@ -1,4 +1,4 @@
-﻿using System.Linq.Expressions;
+using System.Linq.Expressions;
 using Microsoft.EntityFrameworkCore;
 using JPL.Data;
 using JPL.Domain;
@@ -276,6 +276,11 @@ public sealed class BowlingCardRow
         }
     }
     public int Extras => Wides + NoBalls + Byes + LegByes;
+    public bool HasExtras => Extras > 0;
+    /// <summary>"2 wd, 1 nb": only the extras this bowler gave.</summary>
+    public string ExtrasLine => string.Join(", ",
+        new[] { (Wides, "wd"), (NoBalls, "nb"), (Byes, "b"), (LegByes, "lb") }
+            .Where(x => x.Item1 > 0).Select(x => $"{x.Item1} {x.Item2}"));
     public double Economy => BallsBowled == 0 ? 0 : Math.Round(RunsConceded * 6.0 / BallsBowled, 2);
     public string EconomyText => Economy.ToString("0.00");
     public string FiguresText => $"{OversText}-{Maidens}-{RunsConceded}-{Wickets}";
@@ -466,6 +471,10 @@ public interface IMatchService
     /// <summary>Flush completed outbox then return: local ongoing + API completed.</summary>
     Task<IReadOnlyList<MatchListItem>> RefreshListAsync(CancellationToken ct = default);
 }
+
+/// <summary>The chosen bowler has already bowled the match's maximum overs in this innings.</summary>
+public sealed class BowlerOversCompleteException(int maxOvers)
+    : InvalidOperationException($"This bowler has completed the maximum {maxOvers} over{(maxOvers == 1 ? "" : "s")} — select another bowler.");
 
 public sealed class MatchService : IMatchService
 {
@@ -1506,6 +1515,16 @@ public sealed class MatchService : IMatchService
             throw new InvalidOperationException(match.OversMode == OversMode.MatchTotal
                 ? $"Match overs complete ({match.OversLimit}) — end this innings."
                 : $"Overs complete ({match.OversLimit}) — end this innings.");
+        }
+
+        // The picker hides capped bowlers; this stops a stale pick from bowling past the limit.
+        if (match.BowlerMaxOvers > 0)
+        {
+            var bowlerLegal = await db.Deliveries
+                .CountAsync(d => d.InningsId == innings.Id && d.BowlerId == input.BowlerId && d.IsLegalDelivery, ct)
+                .ConfigureAwait(false);
+            if (bowlerLegal >= match.BowlerMaxOvers * 6)
+                throw new BowlerOversCompleteException(match.BowlerMaxOvers);
         }
 
         var maxSequence = await db.Deliveries
@@ -2751,6 +2770,8 @@ public sealed class MatchService : IMatchService
 
         if (match.Status != MatchStatus.Completed)
             throw new InvalidOperationException("Choose Player of the Match after the match is completed.");
+        // Same admin + same device that scored the match.
+        EnsureScoringOwner(match);
 
         match.PlayerOfTheMatchPlayerId = playerId;
         match.UpdatedAtUtc = DateTime.Now;

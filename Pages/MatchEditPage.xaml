@@ -14,7 +14,7 @@
                     HorizontalScrollBarVisibility="Never"
                     IsEnabled="{Binding IsMatchFormEnabled}"
                     InputTransparent="{Binding IsTossOverlayVisible}">
-            <VerticalStackLayout Padding="16" Spacing="12" VerticalOptions="Start"
+            <VerticalStackLayout Padding="{OnIdiom Phone=14, Default=24}" MaximumWidthRequest="900" Spacing="12" VerticalOptions="Start"
                                  IsEnabled="{Binding IsMatchFormEnabled}">
                 <Border Style="{StaticResource CardBorder}">
                     <VerticalStackLayout Spacing="12">
@@ -23,7 +23,7 @@
                                Text="{Binding Title}"
                                MaxLength="160"
                                IsEnabled="{Binding CanEditMatchSettings}" />
-                        <Label Text="Venue *" FontAttributes="Bold" Style="{StaticResource BodyLabel}" />
+                        <Label Text="Venue *" FontFamily="OpenSansSemibold" Style="{StaticResource BodyLabel}" />
                         <Picker Title="Select venue"
                                 ItemsSource="{Binding VenueOptions}"
                                 ItemDisplayBinding="{Binding Name}"
@@ -33,7 +33,7 @@
                                Style="{StaticResource MutedLabel}"
                                FontSize="12" />
 
-                        <Label Text="Format *" FontAttributes="Bold" Style="{StaticResource BodyLabel}" />
+                        <Label Text="Format *" FontFamily="OpenSansSemibold" Style="{StaticResource BodyLabel}" />
                         <Picker Title="Select format"
                                 ItemsSource="{Binding FormatOptions}"
                                 ItemDisplayBinding="{Binding Name}"
@@ -49,16 +49,16 @@
                 <Border Style="{StaticResource CardBorder}">
                     <VerticalStackLayout Spacing="12">
                         <Label Text="Live telecast" Style="{StaticResource SectionLabel}" />
-                        <HorizontalStackLayout Spacing="12" jpl:ToggleOnTap.Enable="True">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" jpl:ToggleOnTap.Enable="True">
                             <Switch IsToggled="{Binding IsLiveTelecast}"
                                     VerticalOptions="Center" />
-                            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
                                 <Label Text="Live telecast this match"
-                                       FontAttributes="Bold"
+                                       FontFamily="OpenSansSemibold"
                                        Style="{StaticResource BodyLabel}" />
 
                             </VerticalStackLayout>
-                        </HorizontalStackLayout>
+                        </Grid>
                         <VerticalStackLayout Spacing="8" IsVisible="{Binding ShowLiveStreamUrl}">
                             <Entry Placeholder="YouTube / Facebook live link (optional)"
                                    Text="{Binding LiveStreamUrl}"
@@ -78,22 +78,22 @@
                                IsVisible="{Binding LockMatchSettings}"
                                Style="{StaticResource MutedLabel}"
                                FontSize="12" />
-                        <HorizontalStackLayout Spacing="12" jpl:ToggleOnTap.Enable="True">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" jpl:ToggleOnTap.Enable="True">
                             <Switch IsToggled="{Binding LastBatsmanCanBatAsSingleWicket}"
                                     VerticalOptions="Center"
                                     IsEnabled="{Binding CanEditMatchSettings}" />
-                            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
                                 <Label Text="Last batsman can bat as single wicket"
-                                       FontAttributes="Bold"
+                                       FontFamily="OpenSansSemibold"
                                        Style="{StaticResource BodyLabel}" />
-                                <Label Text="If on, the last remaining batsman continues alone (no strike change at over end)."
+                                <Label LineBreakMode="WordWrap" Text="If on, the last remaining batsman continues alone (no strike change at over end)."
                                        Style="{StaticResource MutedLabel}"
                                        FontSize="12" />
                             </VerticalStackLayout>
-                        </HorizontalStackLayout>
+                        </Grid>
 
                         <Label Text="Bowler maximum overs"
-                               FontAttributes="Bold"
+                               FontFamily="OpenSansSemibold"
                                Style="{StaticResource BodyLabel}" />
                         <Entry Placeholder="0 = no limit"
                                Text="{Binding BowlerMaxOvers}"
@@ -108,7 +108,7 @@
                 <Border Style="{StaticResource CardBorder}">
                     <VerticalStackLayout Spacing="12">
                         <Label Text="Teams *" Style="{StaticResource SectionLabel}" />
-                        <Label Text="Team 1 *" FontAttributes="Bold" Style="{StaticResource BodyLabel}" />
+                        <Label Text="Team 1 *" FontFamily="OpenSansSemibold" Style="{StaticResource BodyLabel}" />
                         <Picker Title="Team 1"
                                 ItemsSource="{Binding Teams}"
                                 ItemDisplayBinding="{Binding PickerLabel}"
@@ -121,20 +121,18 @@
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                             <Button Text="Heads"
                                     Style="{StaticResource GoldButton}"
-                                    Padding="12,8"
                                     FontSize="13"
                                     Command="{Binding SetTeamAHeadsCommand}"
                                     Opacity="{Binding TeamAHeadsOpacity}" />
                             <Button Grid.Column="1"
                                     Text="Tails"
                                     Style="{StaticResource GoldButton}"
-                                    Padding="12,8"
                                     FontSize="13"
                                     Command="{Binding SetTeamATailsCommand}"
                                     Opacity="{Binding TeamATailsOpacity}" />
                         </Grid>
 
-                        <Label Text="Team 2 *" FontAttributes="Bold" Style="{StaticResource BodyLabel}" />
+                        <Label Text="Team 2 *" FontFamily="OpenSansSemibold" Style="{StaticResource BodyLabel}" />
                         <Picker Title="Team 2"
                                 ItemsSource="{Binding Teams}"
                                 ItemDisplayBinding="{Binding PickerLabel}"
@@ -147,14 +145,12 @@
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="8">
                             <Button Text="Heads"
                                     Style="{StaticResource GoldButton}"
-                                    Padding="12,8"
                                     FontSize="13"
                                     Command="{Binding SetTeamBHeadsCommand}"
                                     Opacity="{Binding TeamBHeadsOpacity}" />
                             <Button Grid.Column="1"
                                     Text="Tails"
                                     Style="{StaticResource GoldButton}"
-                                    Padding="12,8"
                                     FontSize="13"
                                     Command="{Binding SetTeamBTailsCommand}"
                                     Opacity="{Binding TeamBTailsOpacity}" />
@@ -176,20 +172,20 @@
                             <VerticalStackLayout Spacing="4">
                                 <Label Text="TOSS WINNER"
                                        FontSize="11"
-                                       FontAttributes="Bold"
+                                       FontFamily="OpenSansSemibold"
                                        TextColor="{StaticResource Secondary}" />
                                 <Label Text="{Binding TossResultText}"
-                                       FontAttributes="Bold"
+                                       FontFamily="OpenSansSemibold"
                                        FontSize="16"
                                        TextColor="White" />
                                 <Label Text="{Binding TossDecisionHint}"
                                        FontSize="12"
-                                       TextColor="#B8C4D4" />
+                                       TextColor="{StaticResource NightMuted}" />
                             </VerticalStackLayout>
                         </Border>
 
                         <VerticalStackLayout Spacing="8" IsVisible="{Binding CanPickBatFirst}">
-                            <Label Text="Batting first *" FontAttributes="Bold" Style="{StaticResource BodyLabel}" />
+                            <Label Text="Batting first *" FontFamily="OpenSansSemibold" Style="{StaticResource BodyLabel}" />
                             <Picker Title="Select batting team"
                                     ItemsSource="{Binding BatFirstOptions}"
                                     ItemDisplayBinding="{Binding Name}"
@@ -216,12 +212,12 @@
               InputTransparent="False"
               Padding="0"
               ZIndex="20">
-            <BoxView Color="#E60B1220"
+            <BoxView Color="#A60A121E"
                      InputTransparent="False"
                      HorizontalOptions="Fill"
                      VerticalOptions="Fill" />
             <Border StrokeThickness="0"
-                    BackgroundColor="#0D1B2A"
+                    BackgroundColor="{StaticResource Night}"
                     StrokeShape="RoundRectangle 24"
                     Padding="24"
                     Margin="24"
@@ -232,7 +228,7 @@
                 <VerticalStackLayout Spacing="18" HorizontalOptions="Center">
                     <Label Text="THE TOSS"
                            FontSize="12"
-                           FontAttributes="Bold"
+                           FontFamily="OpenSansSemibold"
                            CharacterSpacing="2"
                            HorizontalTextAlignment="Center"
                            TextColor="{StaticResource Secondary}" />
@@ -240,30 +236,30 @@
                     <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
                         <VerticalStackLayout Spacing="2" HorizontalOptions="Start">
                             <Label Text="HEADS"
-                                   FontSize="10"
-                                   FontAttributes="Bold"
-                                   TextColor="#8A9BB0" />
+                                   FontSize="11"
+                                   FontFamily="OpenSansSemibold"
+                                   TextColor="{StaticResource NightMuted}" />
                             <Label Text="{Binding HeadsTeamName}"
                                    FontSize="13"
-                                   FontAttributes="Bold"
+                                   FontFamily="OpenSansSemibold"
                                    TextColor="White"
                                    LineBreakMode="TailTruncation" />
                         </VerticalStackLayout>
                         <Label Grid.Column="1"
                                Text="VS"
                                FontSize="11"
-                               FontAttributes="Bold"
+                               FontFamily="OpenSansSemibold"
                                VerticalOptions="Center"
                                TextColor="{StaticResource Secondary}" />
                         <VerticalStackLayout Grid.Column="2" Spacing="2" HorizontalOptions="End">
                             <Label Text="TAILS"
-                                   FontSize="10"
-                                   FontAttributes="Bold"
+                                   FontSize="11"
+                                   FontFamily="OpenSansSemibold"
                                    HorizontalTextAlignment="End"
-                                   TextColor="#8A9BB0" />
+                                   TextColor="{StaticResource NightMuted}" />
                             <Label Text="{Binding TailsTeamName}"
                                    FontSize="13"
-                                   FontAttributes="Bold"
+                                   FontFamily="OpenSansSemibold"
                                    HorizontalTextAlignment="End"
                                    TextColor="White"
                                    LineBreakMode="TailTruncation" />
@@ -288,7 +284,7 @@
                                 HeightRequest="140"
                                 StrokeThickness="4"
                                 Stroke="#F5E6A3"
-                                BackgroundColor="#D4AF37"
+                                BackgroundColor="{StaticResource Secondary}"
                                 StrokeShape="RoundRectangle 70"
                                 HorizontalOptions="Center"
                                 VerticalOptions="Center">
@@ -303,16 +299,16 @@
                                     <Label x:Name="CoinLetter"
                                            Text="{Binding CoinFaceLabel}"
                                            FontSize="52"
-                                           FontAttributes="Bold"
+                                           FontFamily="OpenSansSemibold"
                                            HorizontalTextAlignment="Center"
-                                           TextColor="#0D1B2A" />
+                                           TextColor="{StaticResource OnAccent}" />
                                     <Label x:Name="CoinSideTitle"
                                            Text="{Binding CoinFaceTitle}"
                                            FontSize="11"
-                                           FontAttributes="Bold"
+                                           FontFamily="OpenSansSemibold"
                                            HorizontalTextAlignment="Center"
                                            CharacterSpacing="1.5"
-                                           TextColor="#3A2A00" />
+                                           TextColor="{StaticResource OnAccent}" />
                                 </VerticalStackLayout>
                             </Grid>
                         </Border>
@@ -320,7 +316,7 @@
 
                     <Label Text="{Binding TossOverlayStatus}"
                            FontSize="16"
-                           FontAttributes="Bold"
+                           FontFamily="OpenSansSemibold"
                            HorizontalTextAlignment="Center"
                            TextColor="White" />
 
@@ -330,7 +326,7 @@
                         <Label Text="{Binding TossDecisionHint}"
                                FontSize="13"
                                HorizontalTextAlignment="Center"
-                               TextColor="#8A9BB0" />
+                               TextColor="{StaticResource NightMuted}" />
 
                         <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
                             <Button Text="Bat"

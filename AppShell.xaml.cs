@@ -22,20 +22,32 @@ public partial class AppShell : Shell
     private View? _flyoutFooterView;
     private int _flyoutNavBusy;
     private int _applyingFlyout;
-    private readonly Dictionary<string, bool> _groupExpanded = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, Label> _groupChevrons = new(StringComparer.OrdinalIgnoreCase);
-    private readonly Dictionary<string, View> _groupChildren = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, AppIcon> _sidebarIcons = new(StringComparer.OrdinalIgnoreCase);
     private const double SidebarWidth = 280;
-    private static readonly Color SidebarAccent = Color.FromArgb("#B6FF3B");
-    private static readonly Color SidebarSelectedBg = Color.FromArgb("#33D4AF37");
+    private static readonly Color SidebarAccent = Theme.Palette.Get("Secondary");
+    private static readonly Color SidebarText = Theme.Palette.Get("NightMuted");
+    private static readonly Color SidebarSelectedBg = Theme.Palette.Get("NightRaised");
 
-    private static readonly (string Key, string Title, string Icon, string[] Routes)[] SidebarGroups =
+    /// <summary>
+    /// Automatic Sync must not compete with scoring or overwrite a form being edited:
+    /// pause it while a scoring page or any edit page is on screen.
+    /// </summary>
+    private void UpdateAutoSyncPause()
     {
-        ("players", "Players & Team", "people", ["players", "teams"]),
-        ("events", "Matches, Tournaments & Series", "matches", ["matches", "tournaments", "series"]),
-        ("venues", "Venues, Bookings & Expenses", "calendar", ["venues", "venuebookings", "expenses"]),
-        ("stats", "Statistics & Rankings", "stats", ["rankings", "stats"]),
-    };
+        var page = CurrentPage;
+        var scoring = page is ScoringPage or NetsScoringPage;
+        var editing = page?.GetType().Name.EndsWith("EditPage", StringComparison.Ordinal) == true;
+        _services.GetService<IAutoSyncScheduler>()?.SetPagePause(editing, scoring);
+    }
+
+    /// <summary>Menu sections, in order. A route that is in none of them (Users workspace) is listed first, without a heading.</summary>
+    private static readonly (string Title, string[] Routes)[] SidebarSections =
+    [
+        ("PLAY", ["matches", "nets", "tournaments", "series", "auctions"]),
+        ("SQUAD", ["players", "teams"]),
+        ("INSIGHTS", ["stats", "rankings", "halloffame", "strengthmeter"]),
+        ("MANAGE", ["venues", "venuebookings", "expenses", "formats"]),
+    ];
 #if WINDOWS
     private Microsoft.UI.Xaml.Controls.NavigationView? _winNav;
 #endif
@@ -62,12 +74,16 @@ public partial class AppShell : Shell
                 _league.CurrentLeagueId,
                 args.Current?.Location?.OriginalString);
             Dispatcher.Dispatch(EnsureDesktopSidebar);
+            UpdateAutoSyncPause();
         };
         HandlerChanged += OnShellHandlerChanged;
         Loaded += (_, _) =>
         {
             ApplyPlatformFlyout();
             EnsureDesktopSidebar();
+            // Subscription ending / grace / expired: once-a-day reminder for the league's admin & users.
+            Dispatcher.Dispatch(async () =>
+                await LeagueSubscriptionNotice.ShowIfNeededAsync(_auth, _league).ConfigureAwait(true));
         };
         PropertyChanged += (_, e) =>
         {
@@ -124,7 +140,7 @@ public partial class AppShell : Shell
                     ? "Accounts"
                     : "Live",
             FontSize = 12,
-            TextColor = Color.FromArgb("#B8C4D4"),
+            TextColor = SidebarText,
             LineBreakMode = LineBreakMode.TailTruncation,
             MaxLines = 2
         };
@@ -137,156 +153,66 @@ public partial class AppShell : Shell
                                 ? "Select a league"
                                 : _league.CurrentLeagueName,
             FontSize = 16,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = Color.FromArgb("#B6FF3B"),
-            HorizontalOptions = LayoutOptions.Fill,
-            HorizontalTextAlignment = TextAlignment.Center,
+            FontFamily = "OpenSansSemibold",
+            TextColor = Colors.White,
             LineBreakMode = LineBreakMode.TailTruncation,
             MaxLines = 1
         };
 
+        var brand = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) },
+            ColumnSpacing = 12
+        };
+        brand.Add(new Image
+        {
+            Source = "cric360_logo.png",
+            WidthRequest = 56,
+            HeightRequest = 56,
+            Aspect = Aspect.AspectFit,
+            VerticalOptions = LayoutOptions.Center
+        });
+        brand.Add(new VerticalStackLayout
+        {
+            Spacing = 2,
+            VerticalOptions = LayoutOptions.Center,
+            Children = { _leagueLabel, _pendingLabel }
+        }, 1);
+
         var header = new VerticalStackLayout
         {
-            Padding = new Thickness(16, 20, 16, 12),
-            Spacing = 6,
+            Padding = new Thickness(16, 16, 16, 8),
+            Spacing = 12,
             HorizontalOptions = LayoutOptions.Fill,
-            BackgroundColor = Color.FromArgb("#0D1B2A"),
-            Children =
-            {
-                new Image
-                {
-                    Source = "cric360_logo.png",
-                    HeightRequest = 72,
-                    Aspect = Aspect.AspectFit,
-                    HorizontalOptions = LayoutOptions.Center
-                },
-                new Label
-                {
-                    Text = "CRIC360",
-                    FontSize = 12,
-                    FontAttributes = FontAttributes.Bold,
-                    TextColor = Color.FromArgb("#B6FF3B"),
-                    HorizontalOptions = LayoutOptions.Center,
-                    HorizontalTextAlignment = TextAlignment.Center
-                },
-                new SloganTicker
-                {
-                    FontSize = 11,
-                    TextColor = Color.FromArgb("#B8C4D4"),
-                    HorizontalOptions = LayoutOptions.Center,
-                    IntervalMs = 3800
-                },
-                _leagueLabel,
-                _pendingLabel
-            }
+            Children = { brand }
         };
         _flyoutHeaderView = header;
 
-        _pendingLabel.HorizontalOptions = LayoutOptions.Center;
-        _pendingLabel.HorizontalTextAlignment = TextAlignment.Center;
-
-        var nameLabel = new Label
-        {
-            Text = session?.SignedInName ?? string.Empty,
-            FontSize = 14,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = Colors.White,
-            HorizontalOptions = LayoutOptions.Fill,
-            HorizontalTextAlignment = TextAlignment.Center,
-            LineBreakMode = LineBreakMode.TailTruncation,
-            MaxLines = 1,
-            Margin = new Thickness(16, 10, 16, 0)
-        };
-        var roleLabel = new Label
-        {
-            Text = session?.RoleLabel ?? string.Empty,
-            FontSize = 12,
-            TextColor = Color.FromArgb("#B6FF3B"),
-            HorizontalOptions = LayoutOptions.Fill,
-            HorizontalTextAlignment = TextAlignment.Center,
-            LineBreakMode = LineBreakMode.TailTruncation,
-            MaxLines = 1,
-            Margin = new Thickness(16, 2, 16, 6)
-        };
-
-        var logoutBtn = new Button
-        {
-            Text = "Logout",
-            StyleId = "SkipBusy",
-            Margin = new Thickness(16, 8, 16, 16),
-            BackgroundColor = Color.FromArgb("#B00020"),
-            TextColor = Colors.White,
-            FontAttributes = FontAttributes.Bold,
-            CornerRadius = 12,
-            HeightRequest = 44
-        };
-        logoutBtn.Clicked += async (_, _) =>
-        {
-            var ok = await DisplayAlert("Logout", "Sign out of Cric360?", "Logout", "Cancel");
-            if (!ok)
-                return;
-
-            await AppBusy.RunAsync(async () =>
-            {
-                await _auth.LogoutAsync();
-                await _navigator.ShowLoginAsync();
-            }).ConfigureAwait(true);
-        };
-
         if (session is not null)
         {
-            var homeBtn = new Button
-            {
-                Text = "Home",
-                Margin = new Thickness(0, 10, 0, 0),
-                BackgroundColor = Colors.Transparent,
-                TextColor = Color.FromArgb("#B6FF3B"),
-                BorderColor = Color.FromArgb("#B6FF3B"),
-                BorderWidth = 1.5,
-                FontAttributes = FontAttributes.Bold,
-                CornerRadius = 12,
-                HeightRequest = 44
-            };
-            homeBtn.Clicked += async (_, _) =>
+            header.Children.Add(CreateSidebarAction("home", "Home", async () =>
             {
                 await AppBusy.RunAsync(async () =>
                 {
                     _workspace.Clear();
                     await _navigator.ShowModeChooserAsync();
                 }).ConfigureAwait(true);
-            };
-            header.Children.Add(homeBtn);
+            }));
         }
 
         var footer = new VerticalStackLayout
         {
+            Padding = new Thickness(16, 10, 16, 16),
+            Spacing = 8,
             HorizontalOptions = LayoutOptions.Fill
         };
-
-        if (!string.IsNullOrWhiteSpace(nameLabel.Text))
-            footer.Children.Add(nameLabel);
-        if (!string.IsNullOrWhiteSpace(roleLabel.Text) &&
-            !string.Equals(roleLabel.Text, nameLabel.Text, StringComparison.OrdinalIgnoreCase))
-            footer.Children.Add(roleLabel);
 
         // Sync logs (manual Sync lives on that page): League Admin + home league only.
         if (currentWorkspace == AppWorkspace.Leagues
             && session is not null
             && LeagueSyncPolicy.AllowsLocalOfflineSync(session, _league.CurrentLeagueId))
         {
-            var syncLogsBtn = new Button
-            {
-                Text = "Sync logs",
-                Margin = new Thickness(16, 8, 16, 0),
-                BackgroundColor = Color.FromArgb("#17324A"),
-                TextColor = Color.FromArgb("#B6FF3B"),
-                BorderColor = Color.FromArgb("#B6FF3B"),
-                BorderWidth = 1.2,
-                FontAttributes = FontAttributes.Bold,
-                CornerRadius = 12,
-                HeightRequest = 44
-            };
-            syncLogsBtn.Clicked += async (_, _) =>
+            footer.Children.Add(CreateSidebarAction("sync", "Sync logs", async () =>
             {
                 try
                 {
@@ -296,11 +222,10 @@ public partial class AppShell : Shell
                 {
                     await DisplayAlert("Sync logs", NetworkUi.UserMessage(ex), "OK").ConfigureAwait(true);
                 }
-            };
-            footer.Children.Add(syncLogsBtn);
+            }));
         }
 
-        footer.Children.Add(logoutBtn);
+        footer.Children.Add(CreateAccountCard(session));
         _flyoutFooterView = footer;
         FlyoutHeader = null;
         FlyoutFooter = null;
@@ -350,6 +275,7 @@ public partial class AppShell : Shell
         Routing.RegisterRoute(nameof(SeriesDetailPage), new DiRouteFactory<SeriesDetailPage>(services));
         Routing.RegisterRoute(nameof(LeagueEditPage), new DiRouteFactory<LeagueEditPage>(services));
         Routing.RegisterRoute(nameof(LeagueManageEditPage), new DiRouteFactory<LeagueManageEditPage>(services));
+        Routing.RegisterRoute(nameof(LeagueSubscriptionPage), new DiRouteFactory<LeagueSubscriptionPage>(services));
     }
 
     private async Task RefreshLeagueNameAsync()
@@ -487,42 +413,46 @@ public partial class AppShell : Shell
         _sidebarLabels.Clear();
         var menu = new VerticalStackLayout
         {
-            Padding = new Thickness(8, 4),
-            Spacing = 4,
+            Padding = new Thickness(10, 0, 10, 12),
+            Spacing = 2,
             HorizontalOptions = LayoutOptions.Fill
         };
 
-        _groupChevrons.Clear();
-        _groupChildren.Clear();
-        var flyouts = Items.OfType<FlyoutItem>().ToList();
-        var byRoute = flyouts
+        _sidebarIcons.Clear();
+        var items = Items.OfType<FlyoutItem>()
             .Where(f => !string.IsNullOrWhiteSpace(f.Route))
-            .ToDictionary(f => f.Route, StringComparer.OrdinalIgnoreCase);
-        var groupedRoutes = new HashSet<string>(
-            SidebarGroups.SelectMany(g => g.Routes),
-            StringComparer.OrdinalIgnoreCase);
-        foreach (var item in flyouts)
+            .ToList();
+        var sectioned = SidebarSections.SelectMany(x => x.Routes).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in items.Where(i => !sectioned.Contains(i.Route)))
+            menu.Children.Add(CreateSidebarButton(item.Route, item.Title));
+
+        foreach (var (title, routes) in SidebarSections)
         {
-            var route = item.Route ?? string.Empty;
-            var group = SidebarGroups.FirstOrDefault(g =>
-                g.Routes.Any(r => string.Equals(r, route, StringComparison.OrdinalIgnoreCase)));
-            if (group.Key is not null)
+            var inSection = routes
+                .Select(r => items.FirstOrDefault(i => string.Equals(i.Route, r, StringComparison.OrdinalIgnoreCase)))
+                .OfType<FlyoutItem>()
+                .ToList();
+            if (inSection.Count == 0)
+                continue;
+
+            menu.Children.Add(new Label
             {
-                menu.Children.Add(CreateSidebarButton(item.Route, item.Title, isSubItem: true));
-                continue;
-            }
-
-            if (groupedRoutes.Contains(route))
-                continue;
-
-            menu.Children.Add(CreateSidebarButton(item.Route, item.Title, iconKey: IconKeyForRoute(item.Route)));
+                Text = title,
+                FontFamily = "OpenSansSemibold",
+                FontSize = 11,
+                CharacterSpacing = 1,
+                TextColor = Theme.Palette.Get("NightDim"),
+                Margin = new Thickness(12, 14, 0, 4)
+            });
+            foreach (var item in inSection)
+                menu.Children.Add(CreateSidebarButton(item.Route, item.Title));
         }
 
         var scroll = new ScrollView
         {
             Content = menu,
             Orientation = ScrollOrientation.Vertical,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Always,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Default,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Never,
             VerticalOptions = LayoutOptions.Fill,
             HorizontalOptions = LayoutOptions.Fill
@@ -539,7 +469,7 @@ public partial class AppShell : Shell
             },
             VerticalOptions = LayoutOptions.Fill,
             HorizontalOptions = LayoutOptions.Fill,
-            BackgroundColor = Color.FromArgb("#0D1B2A")
+            BackgroundColor = Theme.Palette.Get("Night")
         };
         if (_flyoutHeaderView is not null)
             root.Add(_flyoutHeaderView, 0, 0);
@@ -564,351 +494,174 @@ public partial class AppShell : Shell
         UpdateSidebarSelection();
     }
 
-    private View CreateFlyoutGroup(string key, string title, string iconKey, IReadOnlyList<FlyoutItem> items)
+    private Border CreateSidebarButton(string route, string title)
     {
-        var expanded = _groupExpanded.GetValueOrDefault(key, true);
-        _groupExpanded[key] = expanded;
-
-        var chevron = new Label
-        {
-            Text = expanded ? "▾" : "▸",
-            TextColor = Colors.White,
-            FontSize = 16,
-            VerticalOptions = LayoutOptions.Center,
-            HorizontalOptions = LayoutOptions.End
-        };
-        _groupChevrons[key] = chevron;
-
-        var parentLabel = new Label
-        {
-            Text = title,
-            TextColor = Colors.White,
-            FontAttributes = FontAttributes.Bold,
-            FontSize = 14,
-            VerticalOptions = LayoutOptions.Center,
-            LineBreakMode = LineBreakMode.TailTruncation,
-            MaxLines = 1,
-            HorizontalOptions = LayoutOptions.Fill
-        };
-
-        var parentRow = new Grid
-        {
-            ColumnDefinitions =
-            {
-                new ColumnDefinition(GridLength.Auto),
-                new ColumnDefinition(GridLength.Star),
-                new ColumnDefinition(GridLength.Auto)
-            },
-            ColumnSpacing = 8,
-            VerticalOptions = LayoutOptions.Center
-        };
-        parentRow.Add(CreateSidebarIcon(iconKey), 0, 0);
-        parentRow.Add(parentLabel, 1, 0);
-        parentRow.Add(chevron, 2, 0);
-
-        var parentBorder = new Border
-        {
-            StrokeThickness = 0,
-            Padding = new Thickness(12, 0),
-            HeightRequest = 44,
-            MinimumHeightRequest = 44,
-            StrokeShape = new RoundRectangle { CornerRadius = 8 },
-            BackgroundColor = Colors.Transparent,
-            HorizontalOptions = LayoutOptions.Fill,
-            Content = parentRow
-        };
-        var parentTap = new TapGestureRecognizer();
-        parentTap.Tapped += (_, _) => ToggleFlyoutGroup(key);
-        parentBorder.GestureRecognizers.Add(parentTap);
-
-        var children = new VerticalStackLayout
-        {
-            Spacing = 2,
-            Padding = new Thickness(8, 0, 0, 4),
-            IsVisible = expanded
-        };
-        foreach (var child in items)
-            children.Add(CreateSidebarButton(child.Route, child.Title, isSubItem: true));
-        _groupChildren[key] = children;
-
-        return new VerticalStackLayout
-        {
-            Spacing = 2,
-            Children = { parentBorder, children }
-        };
-    }
-
-    private void ToggleFlyoutGroup(string key)
-    {
-        var expanded = !_groupExpanded.GetValueOrDefault(key, true);
-        _groupExpanded[key] = expanded;
-        if (_groupChildren.TryGetValue(key, out var children))
-            children.IsVisible = expanded;
-        if (_groupChevrons.TryGetValue(key, out var chevron))
-            chevron.Text = expanded ? "▾" : "▸";
-    }
-
-    private static string IconKeyForRoute(string? route) => route?.ToLowerInvariant() switch
-    {
-        "nets" => "nets",
-        "auctions" => "auction",
-        "formats" => "formats",
-        "halloffame" => "fame",
-        "strengthmeter" => "strength",
-        "users" => "users",
-        "leaguemanagement" => "fame",
-        _ => "dot"
-    };
-
-    private static View CreateSidebarIcon(string key) => key switch
-    {
-        "people" or "users" => CreatePeopleIcon(),
-        "calendar" or "bookings" => CreateCalendarIcon(),
-        "matches" => CreateBallIcon(),
-        "stats" => CreateBarsIcon(),
-        "nets" => CreateGridIcon(),
-        "auction" => CreateDiamondIcon(),
-        "formats" => CreateLinesIcon(),
-        "fame" => CreateStarIcon(),
-        "strength" => CreateGaugeIcon(),
-        _ => CreateDotIcon()
-    };
-
-    private static View CreateCalendarIcon()
-    {
-        return new Border
-        {
-            WidthRequest = 16,
-            HeightRequest = 16,
-            Stroke = SidebarAccent,
-            StrokeThickness = 1.5,
-            StrokeShape = new RoundRectangle { CornerRadius = 2 },
-            BackgroundColor = Colors.Transparent,
-            VerticalOptions = LayoutOptions.Center,
-            Padding = new Thickness(0, 3, 0, 0),
-            Content = new BoxView
-            {
-                Color = SidebarAccent,
-                HeightRequest = 3,
-                HorizontalOptions = LayoutOptions.Fill,
-                VerticalOptions = LayoutOptions.Start
-            }
-        };
-    }
-
-    private static View CreatePeopleIcon()
-    {
-        var grid = new Grid
-        {
-            WidthRequest = 16,
-            HeightRequest = 16,
-            VerticalOptions = LayoutOptions.Center
-        };
-        grid.Add(new Ellipse
-        {
-            Fill = SidebarAccent,
-            WidthRequest = 8,
-            HeightRequest = 8,
-            HorizontalOptions = LayoutOptions.Start,
-            VerticalOptions = LayoutOptions.Center
-        });
-        grid.Add(new Ellipse
-        {
-            Fill = SidebarAccent,
-            WidthRequest = 8,
-            HeightRequest = 8,
-            HorizontalOptions = LayoutOptions.End,
-            VerticalOptions = LayoutOptions.Center
-        });
-        return grid;
-    }
-
-    private static View CreateBallIcon()
-        => new Ellipse
-        {
-            Stroke = SidebarAccent,
-            StrokeThickness = 1.8,
-            Fill = Colors.Transparent,
-            WidthRequest = 16,
-            HeightRequest = 16,
-            VerticalOptions = LayoutOptions.Center
-        };
-
-    private static View CreateBarsIcon()
-        => new HorizontalStackLayout
-        {
-            Spacing = 2,
-            HeightRequest = 16,
-            WidthRequest = 16,
-            VerticalOptions = LayoutOptions.Center,
-            Children =
-            {
-                new BoxView { Color = SidebarAccent, WidthRequest = 4, HeightRequest = 7, VerticalOptions = LayoutOptions.End },
-                new BoxView { Color = SidebarAccent, WidthRequest = 4, HeightRequest = 11, VerticalOptions = LayoutOptions.End },
-                new BoxView { Color = SidebarAccent, WidthRequest = 4, HeightRequest = 16, VerticalOptions = LayoutOptions.End }
-            }
-        };
-
-    private static View CreateGridIcon()
-    {
-        var grid = new Grid
-        {
-            WidthRequest = 16,
-            HeightRequest = 16,
-            RowDefinitions = { new RowDefinition(), new RowDefinition() },
-            ColumnDefinitions = { new ColumnDefinition(), new ColumnDefinition() },
-            RowSpacing = 2,
-            ColumnSpacing = 2,
-            VerticalOptions = LayoutOptions.Center
-        };
-        for (var r = 0; r < 2; r++)
-        for (var c = 0; c < 2; c++)
-        {
-            var cell = new BoxView { Color = SidebarAccent };
-            grid.Add(cell, c, r);
-        }
-        return grid;
-    }
-
-    private static View CreateDiamondIcon()
-        => new Label
-        {
-            Text = "◆",
-            TextColor = SidebarAccent,
-            FontSize = 13,
-            VerticalOptions = LayoutOptions.Center,
-            HorizontalTextAlignment = TextAlignment.Center,
-            WidthRequest = 16
-        };
-
-    private static View CreateLinesIcon()
-        => new VerticalStackLayout
-        {
-            Spacing = 3,
-            WidthRequest = 16,
-            HeightRequest = 16,
-            VerticalOptions = LayoutOptions.Center,
-            Children =
-            {
-                new BoxView { Color = SidebarAccent, HeightRequest = 2 },
-                new BoxView { Color = SidebarAccent, HeightRequest = 2 },
-                new BoxView { Color = SidebarAccent, HeightRequest = 2 }
-            }
-        };
-
-    private static View CreateStarIcon()
-        => new Label
-        {
-            Text = "★",
-            TextColor = SidebarAccent,
-            FontSize = 15,
-            VerticalOptions = LayoutOptions.Center,
-            WidthRequest = 16,
-            HorizontalTextAlignment = TextAlignment.Center
-        };
-
-    private static View CreateGaugeIcon()
-        => new Ellipse
-        {
-            Stroke = SidebarAccent,
-            StrokeThickness = 2,
-            Fill = SidebarAccent,
-            WidthRequest = 12,
-            HeightRequest = 12,
-            VerticalOptions = LayoutOptions.Center,
-            HorizontalOptions = LayoutOptions.Center
-        };
-
-    private static View CreateDotIcon()
-        => new BoxView
-        {
-            Color = SidebarAccent,
-            WidthRequest = 8,
-            HeightRequest = 8,
-            CornerRadius = 4,
-            VerticalOptions = LayoutOptions.Center
-        };
-
-    private Border CreateSidebarButton(string? route, string title, bool isSubItem = false, string? iconKey = null)
-    {
+        var icon = new AppIcon { Glyph = route, Size = 20, Color = SidebarText };
         var label = new Label
         {
             Text = title,
-            TextColor = Colors.White,
-            FontAttributes = FontAttributes.Bold,
-            FontSize = isSubItem ? 13 : 14,
+            TextColor = SidebarText,
+            FontFamily = "OpenSansSemibold",
+            FontSize = 14,
             VerticalOptions = LayoutOptions.Center,
-            VerticalTextAlignment = TextAlignment.Center,
             LineBreakMode = LineBreakMode.TailTruncation,
-            MaxLines = 1,
-            HorizontalOptions = LayoutOptions.Fill
+            MaxLines = 1
         };
-
-        View content;
-        if (isSubItem)
-        {
-            content = new HorizontalStackLayout
-            {
-                Spacing = 10,
-                VerticalOptions = LayoutOptions.Center,
-                Children =
-                {
-                    new BoxView
-                    {
-                        Color = SidebarAccent,
-                        WidthRequest = 6,
-                        HeightRequest = 6,
-                        CornerRadius = 3,
-                        VerticalOptions = LayoutOptions.Center
-                    },
-                    label
-                }
-            };
-        }
-        else if (!string.IsNullOrWhiteSpace(iconKey))
-        {
-            var row = new Grid
-            {
-                ColumnDefinitions =
-                {
-                    new ColumnDefinition(GridLength.Auto),
-                    new ColumnDefinition(GridLength.Star)
-                },
-                ColumnSpacing = 8,
-                VerticalOptions = LayoutOptions.Center
-            };
-            row.Add(CreateSidebarIcon(iconKey), 0, 0);
-            row.Add(label, 1, 0);
-            content = row;
-        }
-        else
-        {
-            content = label;
-        }
-
-        var border = new Border
-        {
-            StrokeThickness = 0,
-            Padding = new Thickness(isSubItem ? 20 : 12, 0),
-            HeightRequest = isSubItem ? 40 : 44,
-            MinimumHeightRequest = isSubItem ? 40 : 44,
-            StrokeShape = new RoundRectangle { CornerRadius = 8 },
-            BackgroundColor = Colors.Transparent,
-            HorizontalOptions = LayoutOptions.Fill,
-            Content = content
-        };
+        var border = SidebarRow(icon, label, 44);
         var tap = new TapGestureRecognizer();
         tap.Tapped += async (_, _) =>
             await AppBusy.RunAsync(() => GoToFlyoutRootAsync(route, title)).ConfigureAwait(true);
         border.GestureRecognizers.Add(tap);
-        if (!string.IsNullOrWhiteSpace(route))
+        var hover = new PointerGestureRecognizer();
+        hover.PointerEntered += (_, _) =>
         {
-            _sidebarButtons[route] = border;
-            _sidebarLabels[route] = label;
-        }
+            if (!IsSelectedRoute(route))
+                border.BackgroundColor = Theme.Palette.Get("NightCard");
+        };
+        hover.PointerExited += (_, _) =>
+        {
+            if (!IsSelectedRoute(route))
+                border.BackgroundColor = Colors.Transparent;
+        };
+        border.GestureRecognizers.Add(hover);
+        SemanticProperties.SetDescription(border, title);
 
+        _sidebarButtons[route] = border;
+        _sidebarLabels[route] = label;
+        _sidebarIcons[route] = icon;
         return border;
     }
+
+    /// <summary>Outlined row above and below the menu: Home, Sync logs.</summary>
+    private static Border CreateSidebarAction(string glyph, string title, Func<Task> run)
+    {
+        var border = SidebarRow(
+            new AppIcon { Glyph = glyph, Size = 18, Color = Colors.White },
+            new Label
+            {
+                Text = title,
+                TextColor = Colors.White,
+                FontFamily = "OpenSansSemibold",
+                FontSize = 14,
+                VerticalOptions = LayoutOptions.Center
+            },
+            44);
+        border.BackgroundColor = Theme.Palette.Get("NightCard");
+        border.Stroke = new SolidColorBrush(Theme.Palette.Get("NightLine"));
+        border.StrokeThickness = 1;
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += async (_, _) => await run().ConfigureAwait(true);
+        border.GestureRecognizers.Add(tap);
+        SemanticProperties.SetDescription(border, title);
+        return border;
+    }
+
+    private static Border SidebarRow(View icon, View label, double height)
+    {
+        var row = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Auto), new ColumnDefinition(GridLength.Star) },
+            ColumnSpacing = 12,
+            VerticalOptions = LayoutOptions.Center
+        };
+        row.Add(icon);
+        row.Add(label, 1);
+        return new Border
+        {
+            StrokeThickness = 0,
+            Padding = new Thickness(12, 0),
+            HeightRequest = height,
+            StrokeShape = new RoundRectangle { CornerRadius = 12 },
+            BackgroundColor = Colors.Transparent,
+            HorizontalOptions = LayoutOptions.Fill,
+            Content = row
+        };
+    }
+
+    /// <summary>Who is signed in, with sign out beside it.</summary>
+    private Border CreateAccountCard(AuthSession? session)
+    {
+        var name = session?.SignedInName ?? string.Empty;
+        var role = session?.RoleLabel ?? string.Empty;
+        if (string.IsNullOrWhiteSpace(name))
+            (name, role) = (role, string.Empty);
+        if (string.Equals(name, role, StringComparison.OrdinalIgnoreCase))
+            role = string.Empty;
+
+        var text = new VerticalStackLayout
+        {
+            VerticalOptions = LayoutOptions.Center,
+            Children =
+            {
+                new Label
+                {
+                    Text = string.IsNullOrWhiteSpace(name) ? "Guest" : name,
+                    TextColor = Colors.White,
+                    FontFamily = "OpenSansSemibold",
+                    FontSize = 14,
+                    LineBreakMode = LineBreakMode.TailTruncation,
+                    MaxLines = 1
+                }
+            }
+        };
+        if (!string.IsNullOrWhiteSpace(role))
+        {
+            text.Children.Add(new Label
+            {
+                Text = role,
+                TextColor = SidebarText,
+                FontSize = 12,
+                LineBreakMode = LineBreakMode.TailTruncation,
+                MaxLines = 1
+            });
+        }
+
+        var logout = new Border
+        {
+            WidthRequest = 44,
+            HeightRequest = 44,
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 12 },
+            BackgroundColor = Theme.Palette.Get("NightRaised"),
+            Content = new AppIcon { Glyph = "logout", Size = 18, Color = Color.FromArgb("#FF8A85") }
+        };
+        SemanticProperties.SetDescription(logout, "Logout");
+        ToolTipProperties.SetText(logout, "Logout");
+        var tap = new TapGestureRecognizer();
+        tap.Tapped += async (_, _) => await ConfirmLogoutAsync().ConfigureAwait(true);
+        logout.GestureRecognizers.Add(tap);
+
+        var row = new Grid
+        {
+            ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) },
+            ColumnSpacing = 10
+        };
+        row.Add(text);
+        row.Add(logout, 1);
+        return new Border
+        {
+            StrokeThickness = 0,
+            StrokeShape = new RoundRectangle { CornerRadius = 14 },
+            BackgroundColor = Theme.Palette.Get("NightCard"),
+            Padding = new Thickness(14, 8, 8, 8),
+            Content = row
+        };
+    }
+
+    private async Task ConfirmLogoutAsync()
+    {
+        if (!await DisplayAlert("Logout", "Sign out of Cric360?", "Logout", "Cancel"))
+            return;
+
+        await AppBusy.RunAsync(async () =>
+        {
+            await _auth.LogoutAsync();
+            await _navigator.ShowLoginAsync();
+        }).ConfigureAwait(true);
+    }
+
+    private bool IsSelectedRoute(string route)
+        => string.Equals(route, CurrentItem?.Route, StringComparison.OrdinalIgnoreCase);
 
     private static void OnFlyoutScrollHandlerChanged(object? sender, EventArgs e)
     {
@@ -918,7 +671,7 @@ public partial class AppShell : Shell
         if (scroll.Handler?.PlatformView is not Microsoft.UI.Xaml.Controls.ScrollViewer win)
             return;
 
-        win.VerticalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Visible;
+        win.VerticalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Auto;
         win.VerticalScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode.Enabled;
         win.HorizontalScrollMode = Microsoft.UI.Xaml.Controls.ScrollMode.Disabled;
         win.HorizontalScrollBarVisibility = Microsoft.UI.Xaml.Controls.ScrollBarVisibility.Hidden;
@@ -927,27 +680,14 @@ public partial class AppShell : Shell
 
     private void UpdateSidebarSelection()
     {
-        var current = CurrentItem?.Route;
-        foreach (var group in SidebarGroups)
-        {
-            var inGroup = group.Routes.Any(r =>
-                string.Equals(r, current, StringComparison.OrdinalIgnoreCase));
-            if (!inGroup)
-                continue;
-            _groupExpanded[group.Key] = true;
-            if (_groupChildren.TryGetValue(group.Key, out var children))
-                children.IsVisible = true;
-            if (_groupChevrons.TryGetValue(group.Key, out var chevron))
-                chevron.Text = "▾";
-        }
-
         foreach (var (route, border) in _sidebarButtons)
         {
-            var selected = !string.IsNullOrWhiteSpace(current) &&
-                           string.Equals(route, current, StringComparison.OrdinalIgnoreCase);
+            var selected = IsSelectedRoute(route);
             border.BackgroundColor = selected ? SidebarSelectedBg : Colors.Transparent;
             if (_sidebarLabels.TryGetValue(route, out var label))
-                label.TextColor = selected ? SidebarAccent : Colors.White;
+                label.TextColor = selected ? Colors.White : SidebarText;
+            if (_sidebarIcons.TryGetValue(route, out var icon))
+                icon.Color = selected ? SidebarAccent : SidebarText;
         }
     }
 
@@ -958,6 +698,9 @@ public partial class AppShell : Shell
             FlyoutIsPresented = false;
             return true;
         }
+
+        if (FilterDrawer.TryCloseCurrent())
+            return true;
 
         var visible = CurrentPage;
         if (visible is not null && visible != this && visible.SendBackButtonPressed())
@@ -1114,6 +857,33 @@ public partial class AppShell : Shell
         nav.OpenPaneLength = SidebarWidth;
         nav.PaneDisplayMode = Microsoft.UI.Xaml.Controls.NavigationViewPaneDisplayMode.LeftMinimal;
         FlyoutWidth = SidebarWidth;
+        CentreWindowsTitle(nav);
+    }
+
+    /// <summary>The stock page title is 28px and sits against the top edge of the bar. Make it 20px and centre it.</summary>
+    private static void CentreWindowsTitle(Microsoft.UI.Xaml.DependencyObject root)
+    {
+        var count = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChildrenCount(root);
+        for (var i = 0; i < count; i++)
+        {
+            var child = Microsoft.UI.Xaml.Media.VisualTreeHelper.GetChild(root, i);
+            if (child is not Microsoft.Maui.Platform.MauiToolbar toolbar)
+            {
+                CentreWindowsTitle(child);
+                continue;
+            }
+
+            toolbar.VerticalContentAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
+            if (toolbar.FindName("title") is Microsoft.UI.Xaml.Controls.TextBlock title)
+            {
+                title.FontSize = 20;
+                title.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
+                for (var parent = title.Parent as Microsoft.UI.Xaml.FrameworkElement;
+                     parent is not null && parent != toolbar;
+                     parent = parent.Parent as Microsoft.UI.Xaml.FrameworkElement)
+                    parent.VerticalAlignment = Microsoft.UI.Xaml.VerticalAlignment.Center;
+            }
+        }
     }
 
     private static Microsoft.UI.Xaml.Controls.NavigationView? FindNavigationView(object? platformView)

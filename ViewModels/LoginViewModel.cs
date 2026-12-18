@@ -83,10 +83,15 @@ public partial class LoginViewModel : ObservableObject
         OnPropertyChanged(nameof(BusyOverlayMessage));
         LoginCommand.NotifyCanExecuteChanged();
         ContinueWithoutLoginCommand.NotifyCanExecuteChanged();
+        SignUpCommand.NotifyCanExecuteChanged();
     }
 
     [RelayCommand]
     private void TogglePasswordVisibility() => IsPasswordHidden = !IsPasswordHidden;
+
+    /// <summary>New here: register a league and become its admin.</summary>
+    [RelayCommand(CanExecute = nameof(CanSubmit))]
+    private Task SignUpAsync() => _navigator.ShowRegisterLeagueAsync();
 
     [RelayCommand(CanExecute = nameof(CanSubmit))]
     private Task ContinueWithoutLoginAsync()

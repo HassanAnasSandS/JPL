@@ -4,84 +4,72 @@
              xmlns:vm="clr-namespace:JPL.ViewModels"
              x:Class="JPL.Pages.ModeChooserPage"
              x:DataType="vm:ModeChooserViewModel"
-             Title="Cric360"
+             NavigationPage.HasNavigationBar="False"
              Shell.NavBarIsVisible="False"
-             BackgroundColor="#0D1B2A">
+             BackgroundColor="{StaticResource Night}">
 
     <ScrollView>
-        <VerticalStackLayout Padding="24,40" Spacing="18" MaximumWidthRequest="480" HorizontalOptions="Center">
+        <VerticalStackLayout Padding="24,40" Spacing="18" WidthRequest="{OnIdiom Phone=-1, Default=460}" HorizontalOptions="{OnIdiom Phone=Fill, Default=Center}" VerticalOptions="Center">
             <Image Source="cric360_logo.png" HeightRequest="110" Aspect="AspectFit" HorizontalOptions="Center" />
             <Label Text="CRIC360"
-                   TextColor="#B6FF3B"
-                   FontAttributes="Bold"
+                   TextColor="{StaticResource Secondary}"
+                   FontFamily="OpenSansSemibold"
                    FontSize="22"
                    HorizontalTextAlignment="Center"
                    CharacterSpacing="2" />
-            <Border StrokeThickness="0"
-                    BackgroundColor="#152033"
-                    Padding="16,12"
-                    StrokeShape="RoundRectangle 16">
-                <VerticalStackLayout Spacing="8">
-                    
-                    
-                    
-                    
-                    
-                </VerticalStackLayout>
-            </Border>
             <Label Text="Where do you want to go?"
-                   TextColor="#B8C4D4"
-                   FontSize="15"
+                   TextColor="White"
+                   FontSize="20"
+                   FontFamily="OpenSansSemibold"
                    HorizontalTextAlignment="Center" />
             <Label Text="{Binding SignedInLabel}"
-                   TextColor="#B6FF3B"
+                   TextColor="{StaticResource NightMuted}"
                    FontSize="13"
                    HorizontalTextAlignment="Center" />
 
-            <Border StrokeThickness="0"
-                    BackgroundColor="#152033"
-                    Padding="18"
+            <Border Stroke="{StaticResource NightLine}" StrokeThickness="1"
+                    BackgroundColor="{StaticResource NightCard}"
+                    Padding="20"
                     StrokeShape="RoundRectangle 16"
                     IsVisible="{Binding ShowLeaguesOption}">
                 <VerticalStackLayout Spacing="10">
-                    <Label Text="{Binding LeaguesTitle}" TextColor="White" FontAttributes="Bold" FontSize="20" />
+                    <Label Text="{Binding LeaguesTitle}" TextColor="White" FontFamily="OpenSansSemibold" FontSize="20" />
                     <Label Text="{Binding LeaguesSubtitle}"
-                           TextColor="#B8C4D4" FontSize="13" />
+                           TextColor="{StaticResource NightMuted}" FontSize="13" />
                     <Button Text="{Binding LeaguesButton}"
-                            BackgroundColor="#B6FF3B"
-                            TextColor="#0D1B2A"
-                            FontAttributes="Bold"
+                            BackgroundColor="{StaticResource Secondary}"
+                            TextColor="{StaticResource OnAccent}"
+                            FontFamily="OpenSansSemibold"
                             CornerRadius="12"
                             HeightRequest="48"
                             Command="{Binding ChooseLeaguesCommand}" />
                 </VerticalStackLayout>
             </Border>
 
-            <Border StrokeThickness="0"
-                    BackgroundColor="#152033"
-                    Padding="18"
+            <Border Stroke="{StaticResource NightLine}" StrokeThickness="1"
+                    BackgroundColor="{StaticResource NightCard}"
+                    Padding="20"
                     StrokeShape="RoundRectangle 16"
                     IsVisible="{Binding ShowUsersOption}">
                 <VerticalStackLayout Spacing="10">
-                    <Label Text="Users" TextColor="White" FontAttributes="Bold" FontSize="20" />
+                    <Label Text="Users" TextColor="White" FontFamily="OpenSansSemibold" FontSize="20" />
                     <Label Text="Create and manage League Admin and League User accounts."
-                           TextColor="#B8C4D4" FontSize="13" />
+                           TextColor="{StaticResource NightMuted}" FontSize="13" />
                     <Button Text="Open Users"
-                            BackgroundColor="#B6FF3B"
-                            TextColor="#0D1B2A"
-                            FontAttributes="Bold"
+                            BackgroundColor="{StaticResource Secondary}"
+                            TextColor="{StaticResource OnAccent}"
+                            FontFamily="OpenSansSemibold"
                             CornerRadius="12"
                             HeightRequest="48"
                             Command="{Binding ChooseUsersCommand}" />
                 </VerticalStackLayout>
             </Border>
 
-
             <Button Text="Logout"
                     BackgroundColor="Transparent"
-                    TextColor="#B6FF3B"
-                    BorderColor="#B6FF3B"
-                    BorderWidth="1.5"
+                    TextColor="{StaticResource NightMuted}"
+                    BorderColor="{StaticResource NightLine}"
+                    BorderWidth="1"
                     CornerRadius="12"
                     HeightRequest="44"
                     Command="{Binding LogoutCommand}" />

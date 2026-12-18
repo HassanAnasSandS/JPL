@@ -20,40 +20,41 @@ public interface IVenueService
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 }
 
+/// <summary>
+/// League Admin: venues live in the selected league's local database. Every change is written
+/// locally with an outbox row and reaches the server only through Sync (pull keeps the local
+/// copy current). Other roles read and write venues live on the server.
+/// Venue Bookings stay live on the server for every role (see <see cref="VenueBookingService"/>).
+/// </summary>
 public sealed class VenueService : IVenueService
 {
     private readonly IApiClient _api;
     private readonly IAuthService _auth;
-    private readonly ILeagueContext _league;
     private readonly IDbContextFactory<JplDbContext> _dbFactory;
     private readonly IOutboxWriter _outbox;
     private readonly ISyncTrigger _sync;
 
-    public VenueService(IApiClient api, IAuthService auth, ILeagueContext league, IDbContextFactory<JplDbContext> dbFactory,
+    public VenueService(IApiClient api, IAuthService auth, IDbContextFactory<JplDbContext> dbFactory,
         IOutboxWriter outbox, ISyncTrigger sync)
     {
-        _api = api; _auth = auth; _league = league; _dbFactory = dbFactory; _outbox = outbox; _sync = sync;
+        _api = api; _auth = auth; _dbFactory = dbFactory; _outbox = outbox; _sync = sync;
     }
+
+    private bool UsesLocal => LeagueSyncPolicy.UsesLocalStorage(_auth.Current);
 
     public async Task<IReadOnlyList<VenueListItem>> GetAllAsync(CancellationToken ct = default)
     {
-        if (!LeagueSyncPolicy.UsesLocalStorage(_auth.Current))
-            return (await _api.GetVenuesAsync(ct).ConfigureAwait(false))
-                .Where(row => !row.IsDeleted).Select(ToItem).ToList();
+        if (!UsesLocal)
+        {
+            var remote = await LiveApi.RunAsync(() => _api.GetVenuesAsync(ct)).ConfigureAwait(false);
+            return remote.Where(row => !row.IsDeleted).OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(ToItem).ToList();
+        }
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var local = await db.Venues.AsNoTracking().OrderBy(row => row.Name).ToListAsync(ct).ConfigureAwait(false);
-        if (!await LocalCacheGate.PreferLocalAsync(db, _auth.Current, ct).ConfigureAwait(false) && local.Count == 0)
-        {
-            try
-            {
-                var remote = await _api.GetVenuesAsync(ct).ConfigureAwait(false);
-                await CacheAsync(db, remote, ct).ConfigureAwait(false);
-                local = await db.Venues.AsNoTracking().OrderBy(row => row.Name).ToListAsync(ct).ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is OfflineException || NetworkUi.IsNetworkFailure(ex) || ex is DbUpdateException) { }
-        }
-        return local.Select(ToItem).ToList();
+        var local = await db.Venues.AsNoTracking().Where(row => !row.IsDeleted)
+            .ToListAsync(ct).ConfigureAwait(false);
+        return local.OrderBy(row => row.Name, StringComparer.OrdinalIgnoreCase).Select(ToItem).ToList();
     }
 
     public async Task<ApiPagedResult<VenueListItem>> GetPageAsync(int skip, string? q, CancellationToken ct = default)
@@ -67,9 +68,9 @@ public sealed class VenueService : IVenueService
 
     public async Task<VenueListItem?> GetAsync(Guid id, CancellationToken ct = default)
     {
-        if (!LeagueSyncPolicy.UsesLocalStorage(_auth.Current))
+        if (!UsesLocal)
         {
-            var live = await _api.GetVenueAsync(id, ct).ConfigureAwait(false);
+            var live = await LiveApi.RunAsync(() => _api.GetVenueAsync(id, ct)).ConfigureAwait(false);
             return live is null || live.IsDeleted ? null : ToItem(live);
         }
 
@@ -82,8 +83,17 @@ public sealed class VenueService : IVenueService
     {
         _auth.EnsureCanWrite();
         var cleanName = RequireName(name);
+        if (!UsesLocal)
+        {
+            // Id from the app makes a retried create safe (the API returns the saved row).
+            var saved = await LiveApi.RunAsync(() => _api.CreateVenueAsync(new { id = Guid.NewGuid(), name = cleanName }, ct))
+                .ConfigureAwait(false);
+            return ToItem(saved);
+        }
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await EnsureNameAvailableAsync(db, cleanName, null, ct).ConfigureAwait(false);
+        await LocalCacheGate.EnsureLeagueWriteReadyAsync(db, ct).ConfigureAwait(false);
         var now = DateTime.UtcNow;
         var entity = new Venue { Id = Guid.NewGuid(), Name = cleanName, Version = 1, CreatedAtUtc = now, UpdatedAtUtc = now };
         db.Venues.Add(entity);
@@ -97,11 +107,21 @@ public sealed class VenueService : IVenueService
     {
         _auth.EnsureCanWrite();
         var cleanName = RequireName(name);
+        if (!UsesLocal)
+        {
+            var saved = await LiveApi.RunAsync(() => _api.UpdateVenueAsync(id, new { id, name = cleanName }, ct))
+                .ConfigureAwait(false);
+            return ToItem(saved);
+        }
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await EnsureNameAvailableAsync(db, cleanName, id, ct).ConfigureAwait(false);
-        var entity = await db.Venues.FirstOrDefaultAsync(row => row.Id == id, ct).ConfigureAwait(false)
+        var entity = await db.Venues.FirstOrDefaultAsync(row => row.Id == id && !row.IsDeleted, ct).ConfigureAwait(false)
                      ?? throw new InvalidOperationException("Venue not found.");
-        entity.Name = cleanName; entity.Version++; entity.UpdatedAtUtc = DateTime.UtcNow;
+        await LocalCacheGate.EnsureLeagueWriteReadyAsync(db, ct).ConfigureAwait(false);
+        entity.Name = cleanName;
+        entity.Version++;
+        entity.UpdatedAtUtc = DateTime.UtcNow;
         _outbox.EnqueueEntity(db, entity, "Upsert");
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         _sync.RequestSyncNow();
@@ -111,38 +131,57 @@ public sealed class VenueService : IVenueService
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
         _auth.EnsureCanWrite();
+        if (!UsesLocal)
+        {
+            await LiveApi.DeleteAsync(() => _api.DeleteVenueAsync(id, ct)).ConfigureAwait(false);
+            return;
+        }
+
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        if (await db.VenueBookings.AnyAsync(row => row.VenueId == id, ct).ConfigureAwait(false))
-            throw new InvalidOperationException("This venue is used by a booking and cannot be deleted.");
+        if (await db.Series.AnyAsync(row => row.VenueId == id, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("This venue is used by a series and cannot be deleted.");
+        if (await db.Tournaments.AnyAsync(row => row.VenueId == id, ct).ConfigureAwait(false))
+            throw new InvalidOperationException("This venue is used by a tournament and cannot be deleted.");
+        await EnsureNoServerBookingsAsync(id, ct).ConfigureAwait(false);
+
         var entity = await db.Venues.FirstOrDefaultAsync(row => row.Id == id, ct).ConfigureAwait(false);
-        if (entity is null) return;
-        entity.IsDeleted = true; entity.Version++; entity.UpdatedAtUtc = DateTime.UtcNow;
+        if (entity is null || entity.IsDeleted)
+            return;
+        await LocalCacheGate.EnsureLeagueWriteReadyAsync(db, ct).ConfigureAwait(false);
+        entity.IsDeleted = true;
+        entity.Version++;
+        entity.UpdatedAtUtc = DateTime.UtcNow;
         _outbox.EnqueueEntity(db, entity, "Delete");
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         _sync.RequestSyncNow();
     }
 
-    private async Task CacheAsync(JplDbContext db, IEnumerable<ApiVenueDto> rows, CancellationToken ct)
+    /// <summary>
+    /// Venue Bookings stay live on the server, so the local database cannot tell whether a venue
+    /// still has bookings. Ask the bookings API (a live module) before queueing the delete.
+    /// </summary>
+    private async Task EnsureNoServerBookingsAsync(Guid venueId, CancellationToken ct)
     {
-        var list = rows.ToList();
-        var ids = list.Select(row => row.Id).ToHashSet();
-        var pending = await db.SyncOutbox.AsNoTracking().Where(row => row.EntityType == nameof(Venue)
-            && row.Status != SyncOutboxStatus.Completed && ids.Contains(row.EntityId))
-            .Select(row => row.EntityId).ToListAsync(ct).ConfigureAwait(false);
-        var protectedIds = pending.ToHashSet();
-        foreach (var dto in list.Where(row => !protectedIds.Contains(row.Id)))
+        IReadOnlyList<ApiVenueBookingDto> bookings;
+        try
         {
-            var entity = await db.Venues.IgnoreQueryFilters().FirstOrDefaultAsync(row => row.Id == dto.Id, ct).ConfigureAwait(false);
-            if (entity is null) { entity = new Venue { Id = dto.Id }; db.Venues.Add(entity); }
-            entity.Name = dto.Name; entity.Version = dto.Version; entity.CreatedAtUtc = dto.CreatedAtUtc;
-            entity.UpdatedAtUtc = dto.UpdatedAtUtc; entity.IsDeleted = dto.IsDeleted;
+            bookings = await LiveApi.RunAsync(() => _api.GetVenueBookingsAsync(ct)).ConfigureAwait(false);
         }
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        catch (Exception ex) when (ex is OfflineException or TimeoutException || NetworkUi.IsNetworkFailure(ex))
+        {
+            throw new InvalidOperationException(
+                "Venue bookings could not be checked (no connection). Connect to the internet and delete again.");
+        }
+
+        if (bookings.Any(row => !row.IsDeleted && row.VenueId == venueId))
+            throw new InvalidOperationException("Cannot delete this venue because it has bookings.");
     }
 
     private static async Task EnsureNameAvailableAsync(JplDbContext db, string name, Guid? excludeId, CancellationToken ct)
     {
-        if (await db.Venues.AnyAsync(row => row.Id != excludeId && row.Name.ToLower() == name.ToLower(), ct).ConfigureAwait(false))
+        var lower = name.ToLower();
+        if (await db.Venues.AnyAsync(row => row.Id != excludeId && !row.IsDeleted && row.Name.ToLower() == lower, ct)
+                .ConfigureAwait(false))
             throw new InvalidOperationException($"Venue \"{name}\" already exists.");
     }
 

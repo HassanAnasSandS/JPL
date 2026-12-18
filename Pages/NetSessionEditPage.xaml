@@ -11,7 +11,7 @@
     <ScrollView VerticalOptions="Fill"
                 VerticalScrollBarVisibility="Default"
                 HorizontalScrollBarVisibility="Never">
-        <VerticalStackLayout Padding="16" Spacing="12" VerticalOptions="Start">
+        <VerticalStackLayout Padding="{OnIdiom Phone=14, Default=24}" MaximumWidthRequest="820" Spacing="12" VerticalOptions="Start">
             <Border Style="{StaticResource CardBorder}">
                 <VerticalStackLayout Spacing="12">
                     <Label Text="Session name *" Style="{StaticResource SectionLabel}" />
@@ -51,11 +51,9 @@
                                            VerticalOptions="Center"
                                            Style="{StaticResource BodyLabel}" />
                                     <Button Grid.Column="1"
-                                            Style="{StaticResource GhostButton}"
-                                            Padding="12,8"
                                             IsVisible="{Binding BindingContext.CanEdit, Source={x:Reference ThisPage}, x:DataType={x:Null}}"
                                             Clicked="OnTogglePlayerClicked"
-                                            CommandParameter="{Binding .}">
+                                            CommandParameter="{Binding .}" Style="{StaticResource TonalButton}">
                                         <Button.Triggers>
                                             <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
                                                 <Setter Property="Text" Value="Added" />
@@ -79,8 +77,7 @@
                     IsVisible="{Binding CanEdit}"
                     Command="{Binding SaveCommand}" />
             <ActivityIndicator IsRunning="{Binding IsBusy}"
-                               IsVisible="{Binding IsBusy}"
-                               Color="{StaticResource Secondary}" />
+                               IsVisible="{Binding IsBusy}" />
             <Label Text="{Binding ErrorMessage}"
                    TextColor="{StaticResource Danger}"
                    FontSize="12" />

@@ -7,7 +7,7 @@
              Title="{Binding PageTitle}"
              HideSoftInputOnTapped="True">
 
-    <VerticalStackLayout Padding="16" Spacing="14">
+    <VerticalStackLayout Padding="{OnIdiom Phone=14, Default=24}" MaximumWidthRequest="640" Spacing="14">
         <Border Style="{StaticResource CardBorder}" Padding="14">
             <VerticalStackLayout Spacing="10">
                 <Label Text="Venue name *" Style="{StaticResource SectionLabel}" />

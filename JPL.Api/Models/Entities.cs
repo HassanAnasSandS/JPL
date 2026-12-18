@@ -24,6 +24,8 @@ public sealed class League
     /// <summary>Soft delete: hidden everywhere, league database is kept (never dropped).</summary>
     public bool IsDeleted { get; set; }
     public DateTime? DeletedAtUtc { get; set; }
+    /// <summary>Last day of the free trial (6 months from creation; existing leagues got 6 months from the rollout).</summary>
+    public DateOnly? TrialEndsOn { get; set; }
 }
 
 public sealed class AppUser
@@ -452,6 +454,8 @@ public sealed class NetSession
     public DateTime SessionDateUtc { get; set; } = DateTime.Now;
     public NetSessionStatus Status { get; set; }
     public string? PlayerRosterJson { get; set; }
+    public Guid? StartedByUserId { get; set; }
+    public Guid? StartedOnDeviceId { get; set; }
     public long Version { get; set; } = 1;
     public DateTime CreatedAtUtc { get; set; } = DateTime.Now;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.Now;

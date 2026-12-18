@@ -1,83 +1,79 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:jpl="clr-namespace:JPL"
              xmlns:vm="clr-namespace:JPL.ViewModels"
+             xmlns:svc="clr-namespace:JPL.Services"
              xmlns:ctrl="clr-namespace:JPL.Controls"
              x:Class="JPL.Pages.LeaguesPage"
              x:Name="ThisPage"
              x:DataType="vm:LeaguesViewModel"
              Title="Leagues"
              HideSoftInputOnTapped="True">
-
-    <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="14" RowSpacing="10">
+    <Grid RowDefinitions="Auto,*,Auto" Padding="{OnIdiom Phone=12, Default=20}" RowSpacing="12">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <VerticalStackLayout VerticalOptions="Center">
-                <Label Text="Leagues"
-                       FontSize="22"
-                       FontAttributes="Bold"
-                       TextColor="{StaticResource Primary}" />
-                
-            </VerticalStackLayout>
+            <SearchBar Placeholder="Search leagues" Text="{Binding NameFilter}" VerticalOptions="Center" />
             <Button Grid.Column="1"
                     Text="+ Add"
                     Style="{StaticResource GoldButton}"
-                    Padding="16,10"
+                    HeightRequest="48"
+                    VerticalOptions="Center"
                     IsVisible="{Binding CanWrite}"
                     Clicked="OnAddClicked" />
         </Grid>
-
-        <ctrl:FilterDrawer Grid.Row="1"
-                           HasActiveFilters="{Binding HasFilter}"
-                           ClearCommand="{Binding ClearFilterCommand}">
-            <SearchBar Placeholder="Filter league name"
-                       Text="{Binding NameFilter}"
-                       CancelButtonColor="{StaticResource Primary}" />
-        </ctrl:FilterDrawer>
-
-        <RefreshView Grid.Row="2" IsRefreshing="{Binding IsBusy, Mode=OneWay}" Command="{Binding LoadCommand}">
-            <CollectionView ItemsSource="{Binding Items}" SelectionMode="None"
+        <ctrl:PullRefreshView Grid.Row="1" VerticalOptions="Fill" Busy="{Binding IsBusy}" LoadCommand="{Binding LoadCommand}">
+            <CollectionView ItemsSource="{Binding Items}"
+                            SelectionMode="None"
+                            VerticalOptions="Fill"
                             RemainingItemsThreshold="1"
-                            RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}"
-                            EmptyView="No leagues yet.">
+                            RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}">
+                <CollectionView.EmptyView>
+                    <ctrl:EmptyState Glyph="leaguemanagement" Title="No leagues yet" Hint="" />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemsLayout>
+                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="10" />
+                </CollectionView.ItemsLayout>
                 <CollectionView.ItemTemplate>
                     <DataTemplate x:DataType="vm:LeagueRow">
-                        <Border Style="{StaticResource CardBorder}" Margin="0,0,0,10" Padding="12">
-                            <Grid ColumnDefinitions="56,*,Auto,Auto" ColumnSpacing="8">
-                                <Image Source="{Binding Image}"
-                                       HeightRequest="48"
-                                       WidthRequest="48"
-                                       Aspect="AspectFill"
-                                       VerticalOptions="Center" />
-                                <Label Grid.Column="1"
-                                       Text="{Binding Name}"
-                                       FontAttributes="Bold"
-                                       FontSize="16"
-                                       VerticalOptions="Center"
-                                       TextColor="{StaticResource Primary}" />
-                                <Button Grid.Column="2"
-                                        Text="Edit"
-                                        Padding="12,6"
-                                        FontSize="12"
-                                        Style="{StaticResource GoldButton}"
-                                        IsVisible="{Binding BindingContext.CanWrite, Source={x:Reference ThisPage}, x:DataType={x:Null}}"
-                                        Clicked="OnEditClicked"
-                                        CommandParameter="{Binding .}" />
-                                <Button Grid.Column="3"
-                                        Text="Delete"
-                                        Padding="12,6"
-                                        FontSize="12"
-                                        BackgroundColor="#FFE8EC"
-                                        TextColor="{StaticResource Danger}"
-                                        IsVisible="{Binding BindingContext.CanWrite, Source={x:Reference ThisPage}, x:DataType={x:Null}}"
-                                        Clicked="OnDeleteClicked"
-                                        CommandParameter="{Binding .}" />
+                        <Border Style="{StaticResource CardBorder}" Padding="{OnIdiom Phone=14, Default=16}">
+                            <Grid RowDefinitions="Auto,Auto"
+                                  ColumnDefinitions="Auto,*,Auto,Auto"
+                                  RowSpacing="{OnIdiom Phone=12, Default=0}"
+                                  ColumnSpacing="14">
+                                <Border WidthRequest="52"
+                                        HeightRequest="52"
+                                        StrokeThickness="0"
+                                        StrokeShape="RoundRectangle 14"
+                                        BackgroundColor="{StaticResource SurfaceMuted}">
+                                    <Image Source="{Binding Image}" Aspect="AspectFill" />
+                                </Border>
+                                <VerticalStackLayout Grid.Column="1" Spacing="3" VerticalOptions="Center">
+                                    <Label Text="{Binding Name}" Style="{StaticResource CardTitle}" />
+                                </VerticalStackLayout>
+                                <HorizontalStackLayout Grid.Row="{OnIdiom Phone=1, Default=0}"
+                                                       Grid.Column="{OnIdiom Phone=0, Default=3}"
+                                                       Grid.ColumnSpan="{OnIdiom Phone=4, Default=1}"
+                                                       Spacing="8"
+                                                       VerticalOptions="Center">
+                                    <Button Text="Edit"
+                                            Style="{StaticResource TonalButton}"
+                                            VerticalOptions="Center"
+                                            IsVisible="{Binding BindingContext.CanWrite, Source={x:Reference ThisPage}, x:DataType={x:Null}}"
+                                            Clicked="OnEditClicked"
+                                            CommandParameter="{Binding .}" />
+                                    <Button Text="Delete"
+                                            Style="{StaticResource DangerSoftButton}"
+                                            VerticalOptions="Center"
+                                            IsVisible="{Binding BindingContext.CanWrite, Source={x:Reference ThisPage}, x:DataType={x:Null}}"
+                                            Clicked="OnDeleteClicked"
+                                            CommandParameter="{Binding .}" />
+                                </HorizontalStackLayout>
                             </Grid>
                         </Border>
                     </DataTemplate>
                 </CollectionView.ItemTemplate>
             </CollectionView>
-        </RefreshView>
-
-        <Label Grid.Row="3" Text="{Binding ErrorMessage}" TextColor="{StaticResource Danger}" FontSize="12" />
+        </ctrl:PullRefreshView>
+        <Label Grid.Row="2" Text="{Binding ErrorMessage}" Style="{StaticResource ErrorLabel}" />
     </Grid>
 </ContentPage>

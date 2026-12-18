@@ -1,5 +1,8 @@
+using System.Collections.Concurrent;
+using System.Data.Common;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using JPL.Data;
 using JPL.Domain;
 
@@ -32,11 +35,13 @@ public sealed class AccountDatabaseScope : IAccountDatabaseScope, IDisposable
             if (_role is AppRole role && role != AppRole.Admin)
                 return _sessionConnectionString!;
             var path = DbBootstrap.GetDatabasePath(_role == AppRole.Admin ? _userId : null);
+            // Private cache + WAL: background Sync can write while pages read. Shared cache
+            // serialises on table locks ("database table is locked") that busy_timeout cannot retry.
             return new SqliteConnectionStringBuilder
             {
                 DataSource = path,
                 Mode = SqliteOpenMode.ReadWriteCreate,
-                Cache = SqliteCacheMode.Shared
+                Cache = SqliteCacheMode.Private
             }.ToString();
         }
     }
@@ -93,12 +98,7 @@ public sealed class AccountScopedDbContextFactory(
     ILeagueContext league) : IDbContextFactory<JplDbContext>
 {
     public JplDbContext CreateDbContext()
-    {
-        var options = new DbContextOptionsBuilder<JplDbContext>()
-            .UseSqlite(scope.GetConnectionString())
-            .Options;
-        return new JplDbContext(options, league);
-    }
+        => new(SqliteContextOptions.For(scope.GetConnectionString()), league);
 
     public Task<JplDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
     {
@@ -118,17 +118,55 @@ public sealed class MasterJplDbContextFactory(ILeagueContext league) : IMasterJp
         {
             DataSource = DbBootstrap.GetDatabasePath(),
             Mode = SqliteOpenMode.ReadWriteCreate,
-            Cache = SqliteCacheMode.Shared
+            Cache = SqliteCacheMode.Private
         };
-        var options = new DbContextOptionsBuilder<JplDbContext>()
-            .UseSqlite(csb.ToString())
-            .Options;
-        return new JplDbContext(options, league);
+        return new JplDbContext(SqliteContextOptions.For(csb.ToString()), league);
     }
 
     public Task<JplDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
         return Task.FromResult(CreateDbContext());
+    }
+}
+
+/// <summary>
+/// Builds EF options once per connection string (they are immutable) and applies the
+/// per-connection PRAGMAs SQLite does not persist in the file.
+/// </summary>
+internal static class SqliteContextOptions
+{
+    private static readonly ConcurrentDictionary<string, DbContextOptions<JplDbContext>> Cache = new(StringComparer.Ordinal);
+
+    public static DbContextOptions<JplDbContext> For(string connectionString)
+        => Cache.GetOrAdd(connectionString, cs => new DbContextOptionsBuilder<JplDbContext>()
+            .UseSqlite(cs)
+            .AddInterceptors(SqlitePragmaInterceptor.Instance)
+            .Options);
+}
+
+/// <summary>
+/// journal_mode=WAL is stored in the database file, but synchronous and busy_timeout reset on
+/// every new connection. Without this, every save (each ball while scoring) ran with
+/// synchronous=FULL — an extra disk flush per commit.
+/// </summary>
+internal sealed class SqlitePragmaInterceptor : DbConnectionInterceptor
+{
+    public static readonly SqlitePragmaInterceptor Instance = new();
+    private const string Pragmas = "PRAGMA synchronous=NORMAL; PRAGMA busy_timeout=8000;";
+
+    public override void ConnectionOpened(DbConnection connection, ConnectionEndEventData eventData)
+    {
+        using var cmd = connection.CreateCommand();
+        cmd.CommandText = Pragmas;
+        cmd.ExecuteNonQuery();
+    }
+
+    public override async Task ConnectionOpenedAsync(
+        DbConnection connection, ConnectionEndEventData eventData, CancellationToken cancellationToken = default)
+    {
+        await using var cmd = connection.CreateCommand();
+        cmd.CommandText = Pragmas;
+        await cmd.ExecuteNonQueryAsync(cancellationToken).ConfigureAwait(false);
     }
 }

@@ -1,0 +1,354 @@
+/* Cric360 website screens: leagues, matches, nets, tournaments, series, auctions, players, teams. */
+'use strict';
+
+/* ───────────── Leagues (home) ───────────── */
+route('leagues', async view => {
+  setTop('Leagues', 'Pick a league to see its matches, players and stats');
+  view.innerHTML = `
+    <section class="landing">
+      <img class="logo" src="/web/logo.webp" alt="">
+      <span class="pill gold">LIVE · SCORE · STATS</span>
+      <h2 style="margin-top:14px">Every ball. Every run.<br>Every league, live.</h2>
+      <p>Follow live scores, full scorecards, player rankings and records of every league on Cric360. No sign-in needed.</p>
+    </section>
+    <div class="bar mt2"><div class="grow"><div class="sect" style="margin:0">All leagues</div></div>${searchBox('Search league')}<span class="count" id="lgcount"></span></div>
+    <div id="lglist"></div>
+    <div class="cta mt2"><div><b class="h2">Run your own league on Cric360</b><div class="muted">Register your league in the Cric360 app. The first 6 months are free.</div></div><a class="btn pri" href="https://wa.me/923222857730" target="_blank" rel="noopener">Contact on WhatsApp</a></div>`;
+  const host = $('#lglist'); let q = '';
+  const p = pager(host, {
+    loader: skip => get('leagues/page', { skip, take: 24, q, images: 'false' }, { global: true }),
+    wrap: h => `<div class="cards" data-list>${h}</div>`,
+    countEl: $('#lgcount'),
+    empty: ['No leagues found', 'Try a different name.'],
+    draw: items => items.map(l => `<a class="lc" href="#/l/${l.id}/matches">
+      <img src="${img.league(l.id)}" alt="" onerror="this.outerHTML='<div class=ph>${esc(initials(l.name))}</div>'">
+      <div class="grow"><b class="ellip">${esc(l.name)}</b><div class="row mt" style="margin-top:6px;gap:6px">${l.liveMatchCount ? `<span class="pill live">${l.liveMatchCount} LIVE</span>` : ''}${l.liveNetsCount ? `<span class="pill gold">Nets live</span>` : ''}<span class="hint">Since ${esc(fmtDate(l.createdAtUtc))}</span></div></div><span class="chev">›</span></a>`).join('')
+  });
+  $('#view input[type=search]').oninput = debounce(e => { q = e.target.value.trim(); p.reload(); });
+});
+
+/* ───────────── Matches ───────────── */
+route('matches', async view => {
+  setTop('Matches', C.league?.name || '');
+  view.innerHTML = `<div id="live"></div>
+    <div class="bar"><div class="grow"><div class="sect" style="margin:0">Completed matches</div></div>${searchBox('Search match or team')}<input type="date" class="sel" id="mdate" title="Match date"><span class="count" id="mcount"></span></div>
+    <div id="mlist"></div>`;
+  const live = await get('live/matches').catch(() => []);
+  $('#live').innerHTML = live.length ? `<div class="sect">Live now</div><div class="cards">${live.map(m => matchCard(m, true)).join('')}</div><div class="sect">&nbsp;</div>` : '';
+  let q = '', date = '';
+  const p = pager($('#mlist'), {
+    loader: skip => get('matches/page', { skip, take: 18, q, date }),
+    wrap: h => `<div class="cards" data-list>${h}</div>`, countEl: $('#mcount'),
+    empty: ['No standalone matches yet', 'Matches played in a tournament or series are listed inside that tournament or series.'],
+    draw: items => items.map(m => matchCard(m)).join('')
+  });
+  $('#view input[type=search]').oninput = debounce(e => { q = e.target.value.trim(); p.reload(); });
+  $('#mdate').onchange = e => { date = e.target.value; p.reload(); };
+});
+
+function scoreHero(s) {
+  const st = s.status, live = st !== 2;
+  const potm = s.playerOfTheMatchName ? `<span class="potm">${av(s.playerOfTheMatchPlayerId, s.playerOfTheMatchName)}Player of the match · ${esc(s.playerOfTheMatchName)}</span>` : '';
+  const ovA = (s.innings || []).find(i => i.battingTeamId === s.teamAId)?.oversFaced, ovB = (s.innings || []).find(i => i.battingTeamId === s.teamBId)?.oversFaced;
+  return `<section class="hero">
+    <div class="row between wrap"><div class="meta">${esc(s.metaLine || '')}</div>${live ? '<span class="pill live">LIVE</span>' : '<span class="pill ok">Completed</span>'}</div>
+    <div class="vs">
+      <div class="side2"><span class="nm">${esc(s.teamAName)}</span><span class="scr">${s.teamARuns ?? 0}/${s.teamAWickets ?? 0}</span><span class="ov">${ovA ? ovA + ' ov' : ''}${s.teamACaptainName ? ' · C ' + esc(s.teamACaptainName) : ''}</span></div>
+      <span class="mid">VS</span>
+      <div class="side2 r"><span class="nm">${esc(s.teamBName)}</span><span class="scr">${s.teamBRuns ?? 0}/${s.teamBWickets ?? 0}</span><span class="ov">${ovB ? ovB + ' ov' : ''}${s.teamBCaptainName ? ' · C ' + esc(s.teamBCaptainName) : ''}</span></div>
+    </div>
+    ${live && s.currentBatter ? `<div class="meta" style="margin-top:8px">🏏 ${esc(s.currentBatter)}${s.currentNonStriker ? ' · ' + esc(s.currentNonStriker) : ''}<br>⚾ ${esc(s.currentBowler || '')} · Over ${esc(s.currentOver)} / ${esc(s.totalOvers)} · CRR ${esc(s.currentRunRate)}${s.isChase && s.chaseNeedText ? ' · ' + esc(s.chaseNeedText) : ''}</div>
+      <div class="balls" style="margin-top:10px">${(s.thisOver || []).map(b => `<span class="ball ${esc(b.kind)}">${esc(b.text)}</span>`).join('')}</div>` : ''}
+    <div class="result"><span>${esc(s.resultText || (live ? 'In progress' : ''))}</span>${potm}</div>
+    ${s.tossText ? `<div class="meta" style="margin-top:8px">${esc(s.tossText)}</div>` : ''}
+  </section>`;
+}
+
+function inningsHtml(inn, mid) {
+  const bat = table([
+    { t: 'Batter', l: 1, cls: 'nm', f: r => `<a href="#" data-prep="${r.playerId}">${esc(r.name)}${r.isCaptain ? ' (C)' : ''}</a><span class="dis">${esc(r.isOut ? r.dismissal : 'not out')}</span>` },
+    { t: 'R', f: r => `<b>${r.runs}</b>` }, { t: 'B', k: 'balls' }, { t: '4s', k: 'fours' }, { t: '6s', k: 'sixes' },
+    { t: 'SR', f: r => r.balls ? n1(r.runs * 100 / r.balls) : '–' }
+  ], inn.batting || []);
+  const bowl = table([
+    { t: 'Bowler', l: 1, cls: 'nm', f: r => `<a href="#" data-prep="${r.playerId}">${esc(r.name)}${r.isCaptain ? ' (C)' : ''}</a>` },
+    { t: 'O', f: r => oversText(r.ballsBowled) }, { t: 'M', k: 'maidens' }, { t: 'R', k: 'runsConceded' }, { t: 'W', f: r => `<b>${r.wickets}</b>` },
+    { t: 'Wd', k: 'wides' }, { t: 'NB', k: 'noBalls' }, { t: 'Econ', f: r => r.ballsBowled ? n1(r.runsConceded * 6 / r.ballsBowled, 2) : '–' }
+  ], inn.bowling || []);
+  return `<div class="inn">
+    <div class="ih"><b>${esc(inn.battingTeamName)} · Innings ${inn.inningsNumber}</b><span class="s">${inn.totalRuns}/${inn.wickets} <span style="font-size:12px;color:#cfe0ff">(${esc(inn.oversFaced)} ov)</span></span></div>
+    <div class="tsmall" style="border-radius:0">${bat}</div>
+    <div class="foot">${esc(inn.extrasText || '')}${inn.didNotBatText ? '<br>' + esc(inn.didNotBatText) : ''}${inn.fallOfWicketsText ? '<br>' + esc(inn.fallOfWicketsText) : ''}</div>
+    <div class="sect">${esc(inn.bowlingTeamName)} bowling</div>
+    <div class="tsmall">${bowl}</div>
+  </div>`;
+}
+
+async function playerReport(mid, pid) {
+  const m = modal('Player report', '<div class="spin"></div>');
+  try {
+    const r = await get(`matches/${mid}/players/${pid}/report`, null, { signal: new AbortController().signal });
+    const sec = (t, sum, balls) => balls?.length || sum ? `<div class="sect">${t}</div><div class="card pad"><b>${esc(sum || '')}</b><div class="balls mt">${(balls || []).map(b => `<span class="ball ${esc(b.kind)}" title="${esc(b.overText + ' · ' + b.detail)}">${esc(b.mark)}</span>`).join('')}</div>
+      <div class="mt">${(balls || []).map(b => `<div class="row" style="padding:5px 0;border-bottom:1px solid var(--line);font-size:13px"><span class="hint" style="width:44px">${esc(b.overText)}</span><span class="ball ${esc(b.kind)}" style="min-width:26px;height:26px">${esc(b.mark)}</span><span class="grow">${esc(b.detail)}</span><span class="hint">${esc(b.inningsLabel)}</span></div>`).join('')}</div></div>` : '';
+    $('.mh b', m).textContent = r.playerName;
+    $('.mb', m).innerHTML = `<div class="row">${av(r.playerId, r.playerName, 'lg')}<div><b class="h2">${esc(r.playerName)}</b><div class="muted">${esc(r.teamName)} · ${esc(r.matchTitle)}</div><a href="#/l/${C.lid}/players/${r.playerId}" class="hint" onclick="this.closest('.modal').remove()">Open full profile →</a></div></div>`
+      + (r.hasBatting ? sec('Batting', r.battingSummary, r.battingBalls) : '') + (r.hasBowling ? sec('Bowling', r.bowlingSummary, r.bowlingBalls) : '') + (r.hasFielding ? sec('Fielding', r.fieldingSummary, r.fieldingBalls) : '')
+      + (!r.hasBatting && !r.hasBowling && !r.hasFielding ? emptyBox('No contribution recorded') : '');
+  } catch (e) { $('.mb', m).innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
+function analyticsHtml(a) {
+  const ser = (a.wormSeries || []).map(s => ({ label: s.label, color: s.color, points: s.points, marks: s.points.filter(p => p.isWicket) }));
+  const rr = (a.runRateSeries || []).map(s => ({ label: s.label, color: s.color, points: s.points }));
+  const legend = list => `<div class="legend">${list.map(s => `<span><i style="background:${s.color}"></i>${esc(s.label)}</span>`).join('')}</div>`;
+  const manh = inn => {
+    const W = 460, H = 240, B = 26, T = 18, L = 30; const n = inn.manhattan.length || 1, max = Math.max(6, ...inn.manhattan.map(x => x.value)); const w = (W - L - 10) / n;
+    return `<svg class="chart" viewBox="0 0 ${W} ${H}">${[0, .5, 1].map(f => `<line x1="${L}" x2="${W - 10}" y1="${H - B - f * (H - B - T)}" y2="${H - B - f * (H - B - T)}" stroke="#E4E9F1"/><text x="${L - 6}" y="${H - B - f * (H - B - T) + 4}" font-size="11" text-anchor="end" fill="#7A889B">${Math.round(max * f)}</text>`).join('')}
+      ${inn.manhattan.map((x, i) => { const h = x.value / max * (H - B - T); return `<rect x="${L + i * w + w * .15}" y="${H - B - h}" width="${w * .7}" height="${h}" rx="4" fill="${x.color}"/>${x.wickets ? `<circle cx="${L + i * w + w / 2}" cy="${H - B - h - 9}" r="6" fill="#CF2F27"/><text x="${L + i * w + w / 2}" y="${H - B - h - 5.5}" font-size="9" text-anchor="middle" fill="#fff" font-weight="700">${x.wickets}</text>` : ''}<text x="${L + i * w + w / 2}" y="${H - 9}" font-size="11" text-anchor="middle" fill="#7A889B">${esc(x.label)}</text>`; }).join('')}</svg>`;
+  };
+  return `
+    ${(a.insights || []).length ? `<div class="card pad"><b class="h2">Key insights</b><ul style="margin:10px 0 0;padding-left:18px;line-height:1.8">${a.insights.map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+    <div class="grid g2 mt">
+      <div class="card pad"><div class="row between"><b class="h2">Worm</b>${legend(ser)}</div>${lineChart(ser)}<div class="hint">Cumulative runs · ● wicket</div></div>
+      <div class="card pad"><div class="row between"><b class="h2">Run rate</b>${legend(rr)}</div>${lineChart(rr)}</div>
+    </div>
+    ${(a.innings || []).map(inn => `<div class="sect">${esc(inn.teamName)} · ${inn.runs}/${inn.wickets}</div>
+      <div class="tiles"><div class="tile navy"><div class="k">Run rate</div><div class="v">${esc(inn.runRate)}</div></div><div class="tile"><div class="k">Fours</div><div class="v">${inn.fours}</div></div><div class="tile"><div class="k">Sixes</div><div class="v">${inn.sixes}</div></div><div class="tile"><div class="k">Dot balls</div><div class="v">${inn.dots}</div></div></div>
+      <div class="grid g2 mt">
+        <div class="card pad"><b class="h2">Runs per over</b>${manh(inn)}</div>
+        <div class="card pad"><b class="h2">Phases</b>${(inn.phases || []).map(p => `<div class="row between" style="padding:10px 0;border-bottom:1px solid var(--line)"><div><b>${esc(p.name)}</b><div class="hint">Overs ${esc(p.overs)}</div></div><div style="text-align:right"><b>${esc(p.runs)}/${esc(p.wickets)}</b><div class="hint">${esc(p.rateLine)}</div></div></div>`).join('')}
+          <b class="h2" style="display:block;margin-top:16px">Partnerships</b>${barChart((inn.partnerships || []).map(p => [p.pair, p.runs]), { gold: true })}</div>
+      </div>`).join('')}`;
+}
+
+route('matches:id', async (view, id) => {
+  setTop('Scorecard', C.league?.name || '', backBtn(`#/l/${C.lid}/matches`, 'Matches'));
+  let tab = 'score', timer;
+  const draw = async () => {
+    const s = await get(`matches/${id}/scorecard`);
+    setTop(s.title || 'Scorecard', `${s.teamAName} vs ${s.teamBName}`, backBtn(`#/l/${C.lid}/matches`, 'Matches'));
+    view.innerHTML = scoreHero(s) + `<div class="tabs"><button data-t="score" class="${tab === 'score' ? 'on' : ''}">Scorecard</button><button data-t="an" class="${tab === 'an' ? 'on' : ''}">Analytics</button>${s.liveStreamUrl ? `<a class="btn" style="margin-left:auto" href="${esc(s.liveStreamUrl)}" target="_blank" rel="noopener">▶ Watch stream</a>` : ''}</div><div id="tabv"></div>`;
+    const tv = $('#tabv');
+    const show = async () => {
+      if (tab === 'score') tv.innerHTML = (s.innings || []).length ? s.innings.map(i => inningsHtml(i, id)).join('') : emptyBox('No balls yet', 'Scorecard starts with the first ball.');
+      else { tv.innerHTML = '<div class="spin"></div>'; const a = await get(`matches/${id}/analytics`); tv.innerHTML = analyticsHtml(a); }
+      $$('[data-prep]', tv).forEach(a => a.onclick = e => { e.preventDefault(); playerReport(id, a.dataset.prep); });
+    };
+    $$('.tabs [data-t]', view).forEach(b => b.onclick = () => { tab = b.dataset.t; $$('.tabs [data-t]', view).forEach(x => x.classList.toggle('on', x === b)); show().catch(e => tv.innerHTML = `<div class="err">${esc(e.message)}</div>`); });
+    await show();
+    return s.status !== 2;
+  };
+  const live = await draw();
+  if (live) { const sig = viewCtl.signal; timer = setInterval(() => { if (sig.aborted) return clearInterval(timer); if (tab === 'score' && !document.hidden) draw().catch(() => { }); }, 12000); }
+});
+
+/* ───────────── Nets ───────────── */
+route('nets', async view => {
+  setTop('Nets Practice', C.league?.name || '');
+  view.innerHTML = `<div id="live"></div><div class="bar"><div class="grow"><div class="sect" style="margin:0">Sessions</div></div>${searchBox('Search session')}<span class="count" id="ncount"></span></div><div id="nlist"></div>`;
+  const live = await get('live/nets').catch(() => []);
+  let q = '';
+  const card = (s, isLive) => `<a class="mc ${isLive ? 'livec' : ''}" href="#/l/${C.lid}/nets/${s.id}"><div class="hd"><span>${esc(fmtDay(s.sessionDateUtc))}</span>${isLive ? '<span class="pill live">LIVE</span>' : `<span>${s.playerCount ?? ''} players</span>`}</div>
+    <div class="tm"><b class="ellip">${esc(s.name)}</b><span class="sc">${s.runs ?? 0}/${s.wickets ?? 0}</span></div><div class="res n">${s.overs ?? 0}${s.ballsInOver ? '.' + s.ballsInOver : ''} overs bowled</div></a>`;
+  $('#live').innerHTML = live.length ? `<div class="sect">Live now</div><div class="cards">${live.map(s => card(s, true)).join('')}</div>` : '';
+  const p = pager($('#nlist'), { loader: skip => get('netsessions/page', { skip, take: 18, q }), wrap: h => `<div class="cards" data-list>${h}</div>`, countEl: $('#ncount'), empty: ['No nets sessions yet', ''], draw: it => it.map(s => card(s)).join('') });
+  $('#view input[type=search]').oninput = debounce(e => { q = e.target.value.trim(); p.reload(); });
+});
+route('nets:id', async (view, id) => {
+  const s = await get(`netsessions/${id}/scorecard`);
+  setTop(s.name, s.metaLine || 'Nets session', backBtn(`#/l/${C.lid}/nets`, 'Nets'));
+  const bat = [...(s.batting || [])].sort((a, b) => b.runs - a.runs), bowl = [...(s.bowling || [])].sort((a, b) => b.wickets - a.wickets || a.runsConceded - b.runsConceded);
+  view.innerHTML = `<div class="tiles"><div class="tile navy"><div class="k">Total</div><div class="v">${s.totalRuns}/${s.wickets}</div></div><div class="tile"><div class="k">Overs</div><div class="v">${esc(s.oversText)}</div></div><div class="tile"><div class="k">Extras</div><div class="v">${s.extras}</div></div><div class="tile"><div class="k">Players</div><div class="v">${(s.players || []).length}</div></div></div>
+    <div class="grid g2 mt">
+      <div><div class="sect">Batting</div><div class="tsmall">${table([{ t: 'Batter', l: 1, cls: 'nm', f: r => `<a href="#/l/${C.lid}/players/${r.playerId}">${esc(r.name)}</a><span class="dis">${esc(r.dismissal || (r.isOut ? 'out' : 'not out'))}</span>` }, { t: 'R', f: r => `<b>${r.runs}</b>` }, { t: 'B', k: 'balls' }, { t: '4s', k: 'fours' }, { t: '6s', k: 'sixes' }, { t: 'Outs', k: 'outs' }, { t: 'SR', f: r => r.balls ? n1(r.runs * 100 / r.balls) : '–' }], bat)}</div></div>
+      <div><div class="sect">Bowling</div><div class="tsmall">${table([{ t: 'Bowler', l: 1, cls: 'nm', f: r => `<a href="#/l/${C.lid}/players/${r.playerId}">${esc(r.name)}</a>` }, { t: 'O', f: r => oversText(r.ballsBowled) }, { t: 'R', k: 'runsConceded' }, { t: 'W', f: r => `<b>${r.wickets}</b>` }, { t: 'Wd', k: 'wides' }, { t: 'NB', k: 'noBalls' }, { t: 'Econ', f: r => r.ballsBowled ? n1(r.runsConceded * 6 / r.ballsBowled, 2) : '–' }], bowl)}</div></div>
+    </div>`;
+});
+
+/* ───────────── Tournaments ───────────── */
+const statusPill = (st, text) => `<span class="pill ${st === 3 ? 'ok' : st === 2 || st === 1 ? 'gold' : ''}">${esc(text || '')}</span>`;
+route('tournaments', async view => {
+  setTop('Tournaments', C.league?.name || '');
+  view.innerHTML = `<div class="bar">${searchBox('Search tournament')}<span class="count" id="tcount"></span></div><div id="tlist"></div>`;
+  let q = '';
+  const p = pager($('#tlist'), {
+    loader: skip => get('tournaments/page', { skip, take: 18, q }), wrap: h => `<div class="cards" data-list>${h}</div>`, countEl: $('#tcount'), empty: ['No tournaments yet', ''],
+    draw: it => it.map(t => `<a class="item" href="#/l/${C.lid}/tournaments/${t.id}"><div class="tlogo ini" style="border-radius:14px">🏆</div><div class="grow"><div class="t ellip">${esc(t.name)}</div><div class="s">${t.teamCount} teams · ${t.fixtureCount} fixtures${t.groupCount > 1 ? ` · ${t.groupCount} groups` : ''}</div>${t.winnerTeamName ? `<div class="s" style="color:var(--goldText);font-weight:700">Champion · ${esc(t.winnerTeamName)}</div>` : ''}</div>${statusPill(t.status, t.statusText)}</a>`).join('')
+  });
+  $('#view input[type=search]').oninput = debounce(e => { q = e.target.value.trim(); p.reload(); });
+});
+function awardsHtml(o, kind) {
+  const a = [[`Player of the ${kind}`, o[`playerOfThe${kind}PlayerId`], o[`playerOfThe${kind}Name`]], ['Best batsman', o.bestBatsmanPlayerId, o.bestBatsmanName], ['Best bowler', o.bestBowlerPlayerId, o.bestBowlerName], ['Best fielder', o.bestFielderPlayerId, o.bestFielderName]].filter(x => x[2]);
+  return a.length ? `<div class="sect">Awards</div><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(230px,1fr))">${a.map(([t, id, n]) => `<a class="item" href="#/l/${C.lid}/players/${id}">${av(id, n)}<div class="grow"><div class="s">${esc(t)}</div><div class="t ellip">${esc(n)}</div></div></a>`).join('')}</div>` : '';
+}
+function standingsTable(rows) {
+  return `<div class="tsmall">${table([{ t: '#', f: r => r.rank, cls: 'rk' }, { t: 'Team', l: 1, cls: 'nm', f: r => esc(r.teamName) }, { t: 'P', k: 'played' }, { t: 'W', k: 'won' }, { t: 'L', k: 'lost' }, { t: 'T', k: 'tied' }, { t: 'NRR', f: r => (r.netRunRate >= 0 ? '+' : '') + n1(r.netRunRate, 3) }, { t: 'Pts', f: r => `<b class="hl">${r.points}</b>` }], rows, { stickyFirst: false })}</div>`;
+}
+function fixtureRow(f) {
+  const open = f.matchId && f.canOpenScorecard !== false;
+  return `<${open ? `a href="#/l/${C.lid}/matches/${f.matchId}"` : 'div'} class="item" style="cursor:${open ? 'pointer' : 'default'}"><span class="pill">${esc(f.label || '#' + f.sequence)}</span><div class="grow"><div class="t ellip">${esc(f.teamAName || f.teamASlot || 'TBD')} <span class="hint">vs</span> ${esc(f.teamBName || f.teamBSlot || 'TBD')}</div><div class="s">${esc(f.resultText || f.matchStatusText || 'Not started')}</div></div>${open ? '<span class="chev">›</span>' : ''}</${open ? 'a' : 'div'}>`;
+}
+route('tournaments:id', async (view, id) => {
+  const t = await get(`tournaments/${id}`);
+  setTop(t.name, t.statusText, backBtn(`#/l/${C.lid}/tournaments`, 'Tournaments'));
+  const groups = [...new Set((t.standings || []).map(s => s.groupNumber))].sort((a, b) => a - b);
+  const stages = [...new Set((t.fixtures || []).map(f => f.stageText))];
+  view.innerHTML = `<section class="hero"><div class="row between wrap"><div class="meta">${esc(t.formatText || '')}${t.venueName ? ' · ' + esc(t.venueName) : ''}</div>${statusPill(t.status, t.statusText)}</div>
+      <div class="big" style="margin-top:10px">${esc(t.name)}</div><div class="meta">${(t.teams || []).length} teams · ${(t.fixtures || []).length} fixtures · ${t.oversLimit} overs</div>
+      ${t.winnerTeamName ? `<div class="result"><span>🏆 Champion · ${esc(t.winnerTeamName)}</span></div>` : ''}</section>
+    ${awardsHtml(t, 'Tournament')}
+    <div class="tabs"><button data-t="st" class="on">Points table</button><button data-t="fx">Fixtures</button><button data-t="tm">Teams</button></div><div id="tabv"></div>`;
+  const tv = $('#tabv');
+  const show = k => {
+    if (k === 'st') tv.innerHTML = groups.length ? groups.map(g => `${groups.length > 1 ? `<div class="sect">Group ${g}</div>` : ''}${standingsTable(t.standings.filter(s => s.groupNumber === g))}`).join('') : emptyBox('No standings yet');
+    if (k === 'fx') tv.innerHTML = stages.length ? stages.map(st => `<div class="sect">${esc(st)}</div><div class="grid" style="gap:10px">${t.fixtures.filter(f => f.stageText === st).map(fixtureRow).join('')}</div>`).join('') : emptyBox('No fixtures yet');
+    if (k === 'tm') tv.innerHTML = `<div class="cards">${(t.teams || []).map(x => `<a class="item" href="#/l/${C.lid}/teams/${x.teamId}">${tlogo(x.teamId, x.teamName)}<div class="grow"><div class="t ellip">${esc(x.teamName)}</div>${groups.length > 1 ? `<div class="s">Group ${x.groupNumber}</div>` : ''}</div><span class="chev">›</span></a>`).join('')}</div>`;
+  };
+  $$('.tabs [data-t]', view).forEach(b => b.onclick = () => { $$('.tabs [data-t]', view).forEach(x => x.classList.toggle('on', x === b)); show(b.dataset.t); });
+  show('st');
+});
+
+/* ───────────── Series ───────────── */
+route('series', async view => {
+  setTop('Series', C.league?.name || '');
+  view.innerHTML = `<div class="bar">${searchBox('Search series')}<span class="count" id="scount"></span></div><div id="slist"></div>`;
+  let q = '';
+  const p = pager($('#slist'), {
+    loader: skip => get('series/page', { skip, take: 18, q }), wrap: h => `<div class="cards" data-list>${h}</div>`, countEl: $('#scount'), empty: ['No series yet', 'Bilateral series of this league will show here.'],
+    draw: it => it.map(s => `<a class="item" href="#/l/${C.lid}/series/${s.id}"><div class="grow"><div class="t ellip">${esc(s.name)}</div><div class="s">${esc(s.teamAName)} <b>${s.teamAWins}</b> – <b>${s.teamBWins}</b> ${esc(s.teamBName)} · ${s.matchCount} matches</div>${s.winnerTeamName ? `<div class="s" style="color:var(--goldText);font-weight:700">Winner · ${esc(s.winnerTeamName)}</div>` : s.isTied ? '<div class="s">Series tied</div>' : ''}</div>${statusPill(s.status, s.statusText)}</a>`).join('')
+  });
+  $('#view input[type=search]').oninput = debounce(e => { q = e.target.value.trim(); p.reload(); });
+});
+route('series:id', async (view, id) => {
+  const s = await get(`series/${id}`);
+  setTop(s.name, s.statusText, backBtn(`#/l/${C.lid}/series`, 'Series'));
+  const wa = (s.standings || []).find(x => x.teamId === s.teamAId), wb = (s.standings || []).find(x => x.teamId === s.teamBId);
+  view.innerHTML = `<section class="hero"><div class="row between wrap"><div class="meta">${esc(s.formatText || '')}${s.venueName ? ' · ' + esc(s.venueName) : ''} · ${s.matchCount} matches</div>${statusPill(s.status, s.statusText)}</div>
+    <div class="vs"><div class="side2"><span class="nm">${esc(s.teamAName)}</span><span class="scr">${wa?.won ?? 0}</span></div><span class="mid">VS</span><div class="side2 r"><span class="nm">${esc(s.teamBName)}</span><span class="scr">${wb?.won ?? 0}</span></div></div>
+    ${s.winnerTeamName ? `<div class="result"><span>🏆 ${esc(s.winnerTeamName)} won the series</span></div>` : s.isTied ? '<div class="result"><span>Series tied</span></div>' : ''}</section>
+    ${awardsHtml(s, 'Series')}<div class="sect">Standings</div>${standingsTable(s.standings || [])}<div class="sect">Matches</div><div class="grid" style="gap:10px">${(s.fixtures || []).map(fixtureRow).join('') || emptyBox('No fixtures yet')}</div>`;
+});
+
+/* ───────────── Auctions ───────────── */
+route('auctions', async view => {
+  setTop('Auction/Drafting', C.league?.name || '');
+  view.innerHTML = `<div class="tabs" style="margin-top:0"><button data-t="list" class="on">Auctions</button><button data-t="rep">Player report</button></div><div id="tabv"></div>`;
+  const tv = $('#tabv');
+  const list = () => {
+    tv.innerHTML = `<div class="bar">${searchBox('Search auction')}<span class="count" id="acount"></span></div><div id="alist"></div>`;
+    let q = '';
+    const p = pager($('#alist'), {
+      loader: skip => get('auctions/page', { skip, take: 18, q }), wrap: h => `<div class="cards" data-list>${h}</div>`, countEl: $('#acount'), empty: ['No auctions yet', ''],
+      draw: it => it.map(a => { const sold = (a.lots || []).filter(l => l.isSold), tot = sold.reduce((s, l) => s + (l.soldPrice || 0), 0); return `<a class="item" href="#/l/${C.lid}/auctions/${a.id}"><div class="tlogo ini" style="border-radius:14px">🔨</div><div class="grow"><div class="t ellip">${esc(a.title)}</div><div class="s">${esc(fmtDate(a.auctionDateUtc))} · ${(a.captains || []).length} captains · ${sold.length}/${(a.lots || []).length} sold</div></div><div style="text-align:right"><b>${n0(tot)}</b><div class="hint">total spent</div></div></a>`; }).join('')
+    });
+    $('input[type=search]', tv).oninput = debounce(e => { q = e.target.value.trim(); p.reload(); });
+  };
+  const rep = async () => {
+    tv.innerHTML = '<div class="spin"></div>';
+    const r = await get('auctions/report');
+    let sortKey = 'totalSoldAmount', asc = false, q = '';
+    const cols = [{ t: 'Player', l: 1, cls: 'nm', f: x => `<a href="#/l/${C.lid}/players/${x.playerId}">${esc(x.playerName)}</a>` }, { t: 'Auctions', k: 'auctionsParticipated', sort: 'auctionsParticipated' }, { t: 'Sold', k: 'timesSold', sort: 'timesSold' }, { t: 'Unsold', k: 'timesUnsold', sort: 'timesUnsold' }, { t: 'Total sold', f: x => `<b>${n0(x.totalSoldAmount)}</b>`, sort: 'totalSoldAmount' }, { t: 'Avg price', f: x => n0(Math.round(x.averageSoldPrice)), sort: 'averageSoldPrice' }, { t: 'Highest', f: x => n0(x.highestSoldPrice), sort: 'highestSoldPrice' }, { t: 'As captain', k: 'timesAsCaptain', sort: 'timesAsCaptain' }, { t: 'Wallet', f: x => n0(x.totalWalletAssigned), sort: 'totalWalletAssigned' }, { t: 'Spent', f: x => n0(x.totalSpentAsCaptain), sort: 'totalSpentAsCaptain' }];
+    const draw = () => { const rows = r.filter(x => x.playerName.toLowerCase().includes(q)).sort((a, b) => (asc ? 1 : -1) * ((a[sortKey] ?? 0) - (b[sortKey] ?? 0))); $('#rt').innerHTML = rows.length ? `<div class="tw">${table(cols, rows, { sortKey, asc })}</div>` : emptyBox('No players'); $$('th[data-sort]', tv).forEach(th => th.onclick = () => { asc = th.dataset.sort === sortKey ? !asc : false; sortKey = th.dataset.sort; draw(); }); };
+    tv.innerHTML = `<div class="bar">${searchBox('Filter player')}</div><div id="rt"></div>`;
+    $('input[type=search]', tv).oninput = debounce(e => { q = e.target.value.trim().toLowerCase(); draw(); }, 150);
+    draw();
+  };
+  $$('.tabs [data-t]', view).forEach(b => b.onclick = () => { $$('.tabs [data-t]', view).forEach(x => x.classList.toggle('on', x === b)); (b.dataset.t === 'list' ? list : rep)().catch?.(e => tv.innerHTML = `<div class="err">${esc(e.message)}</div>`); });
+  list();
+});
+route('auctions:id', async (view, id) => {
+  const [a, players] = await Promise.all([get(`auctions/${id}`), allPlayers()]);
+  const name = pid => players.find(p => p.id === pid)?.fullName || 'Player';
+  setTop(a.title, fmtDate(a.auctionDateUtc), backBtn(`#/l/${C.lid}/auctions`, 'Auctions'));
+  const lots = a.lots || [], sold = lots.filter(l => l.isSold), unsold = lots.filter(l => !l.isSold);
+  const caps = (a.captains || []).map(c => { const bought = sold.filter(l => l.soldToCaptainPlayerId === c.playerId); const spent = bought.reduce((s, l) => s + (l.soldPrice || 0), 0); return { ...c, bought, spent }; });
+  view.innerHTML = `<div class="tiles"><div class="tile navy"><div class="k">Players</div><div class="v">${lots.length}</div></div><div class="tile"><div class="k">Sold</div><div class="v">${sold.length}</div></div><div class="tile"><div class="k">Unsold</div><div class="v">${unsold.length}</div></div><div class="tile gold"><div class="k">Total spent</div><div class="v">${n0(sold.reduce((s, l) => s + (l.soldPrice || 0), 0))}</div></div></div>
+    <div class="sect">Captains</div><div class="grid g2">${caps.map(c => `<div class="card pad"><div class="row">${av(c.playerId, name(c.playerId))}<div class="grow"><b class="h2">${esc(name(c.playerId))}</b><div class="hint">Wallet ${n0(c.walletAmount)} · Spent ${n0(c.spent)} · Left ${n0(c.walletAmount - c.spent)}</div></div><span class="pill gold">${c.bought.length} players</span></div>
+      <div class="track g mt"><i style="width:${Math.min(100, pct(c.spent, c.walletAmount)).toFixed(1)}%"></i></div>
+      <div class="mt">${c.bought.sort((x, y) => y.soldPrice - x.soldPrice).map(l => `<div class="row" style="padding:7px 0;border-bottom:1px solid var(--line)">${av(l.playerId, name(l.playerId), 'sm')}<a class="grow ellip" href="#/l/${C.lid}/players/${l.playerId}" style="color:var(--text);font-weight:600">${esc(name(l.playerId))}</a><b>${n0(l.soldPrice)}</b></div>`).join('') || '<span class="hint">No players bought</span>'}</div></div>`).join('')}</div>
+    ${unsold.length ? `<div class="sect">Unsold</div><div class="card pad"><div class="row wrap" style="gap:8px">${unsold.map(l => `<span class="pill">${esc(name(l.playerId))} · base ${n0(l.basePrice)}</span>`).join('')}</div></div>` : ''}`;
+});
+
+/* ───────────── Players ───────────── */
+route('players', async view => {
+  setTop('Players', C.league?.name || '');
+  view.innerHTML = `<div class="bar">${searchBox('Search player')}<span class="count" id="pcount"></span></div>
+    <div class="row wrap" style="gap:12px;margin-bottom:14px">${chips([['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']], 'active', 'data-st')}${chips([['', 'Any role'], ['batter', 'Batters'], ['bowler', 'Bowlers'], ['allrounder', 'All-rounders'], ['keeper', 'Keepers']], '', 'data-rl')}${chips([['', 'Any hand'], ['right', 'Right hand'], ['left', 'Left hand']], '', 'data-hd')}</div>
+    <div id="plist"></div>`;
+  const f = { q: '', status: 'active', role: '', hand: '' };
+  const p = pager($('#plist'), {
+    loader: skip => get('players/page', { skip, take: 24, ...f }), wrap: h => `<div class="cards" data-list style="grid-template-columns:repeat(auto-fill,minmax(260px,1fr))">${h}</div>`, countEl: $('#pcount'), empty: ['No players found', 'Try another name or filter.'],
+    draw: it => it.map(x => `<a class="item" href="#/l/${C.lid}/players/${x.id}">${av(x.id, x.fullName)}<div class="grow"><div class="t ellip">${esc(x.fullName)}${x.nickName ? ` <span class="hint">(${esc(x.nickName)})</span>` : ''}</div><div class="s ellip">${esc([x.playingRole, x.battingStyle, x.bowlingStyle].filter(Boolean).join(' · ') || 'Player')}</div></div>${x.isActive ? '' : '<span class="pill">Inactive</span>'}</a>`).join('')
+  });
+  $('#view input[type=search]').oninput = debounce(e => { f.q = e.target.value.trim(); p.reload(); });
+  onChips(view, v => { f.status = v; p.reload(); }, 'st'); onChips(view, v => { f.role = v; p.reload(); }, 'rl'); onChips(view, v => { f.hand = v; p.reload(); }, 'hd');
+});
+
+const tile = (k, v, cls = '') => `<div class="tile ${cls}"><div class="k">${esc(k)}</div><div class="v">${v}</div></div>`;
+function careerTiles(c, kind) {
+  const avg = c.dismissals ? c.runs / c.dismissals : c.runs, sr = c.ballsFaced ? c.runs * 100 / c.ballsFaced : 0;
+  const econ = c.oversBowledBalls ? c.runsConceded * 6 / c.oversBowledBalls : 0, bavg = c.wickets ? c.runsConceded / c.wickets : 0;
+  const map = {
+    bat: [['Innings', c.inningsBatted, 'navy'], ['Runs', n0(c.runs), 'gold'], ['Highest', esc(c.highestScoreText || c.highestScore)], ['Average', n1(avg)], ['Strike rate', n1(sr)], ['Balls', n0(c.ballsFaced)], ['50s', c.fifties], ['100s', c.hundreds], ['4s', c.fours], ['6s', c.sixes], ['Ducks', c.ducks], ['Not outs', c.notOuts], ['Dots', c.dots], ['Out', c.dismissals]],
+    bowl: [['Innings', c.inningsBowled, 'navy'], ['Wickets', c.wickets, 'gold'], ['Best', esc(c.bestBowlingText || '–')], ['Overs', oversText(c.oversBowledBalls)], ['Runs', n0(c.runsConceded)], ['Economy', n1(econ, 2)], ['Average', c.wickets ? n1(bavg) : '–'], ['Maidens', c.maidens], ['Hat-tricks', c.hatTricks], ['Dot balls', c.dotBallsBowled], ['Wides', c.widesBowled], ['No balls', c.noBallsBowled]],
+    field: [['Catches', c.catches, 'gold'], ['Run outs', c.runOutsEffected], ['Stumpings', c.stumpings], ['Dropped', c.droppedCatches], ['Matches', c.matches, 'navy']],
+    cap: [['Matches', c.captainMatches, 'navy'], ['Won', c.captainWon, 'gold'], ['Lost', c.captainLoss], ['Tied', c.captainTied], ['Win %', n1(pct(c.captainWon, c.captainMatches)) + '%'], ['Points', c.captainPoints], ['NRR', esc(c.captainNrrText || '–')], ['Toss won', c.captainTossWon], ['Tournaments', c.captainTournaments], ['Titles', c.captainTournamentWon], ['Series', c.captainSeries]],
+    rec: [['Matches', c.matches, 'navy'], ['Won', c.won, 'gold'], ['Lost', c.loss], ['Tied', c.tied], ['Win %', n1(pct(c.won, c.matches)) + '%'], ['Best streak', c.bestWinningStreak], ['Tournaments', c.tournaments], ['Titles', c.tournamentWon], ['Series', c.series], ['Series won', c.seriesWon], ['Toss won', c.tossWon], ['Nets sessions', c.sessions]]
+  };
+  return `<div class="tiles">${map[kind].map(([k, v, cls]) => tile(k, v ?? 0, cls)).join('')}</div>`;
+}
+route('players:id', async (view, id) => {
+  const [p, c] = await Promise.all([get(`players/${id}`), get(`stats/players/${id}`, null, { allow404: true })]);
+  setTop(p.fullName, C.league?.name || '', backBtn(`#/l/${C.lid}/players`, 'Players'));
+  const c0 = c || {};
+  view.innerHTML = `<section class="hero"><div class="row" style="gap:18px">${av(p.id, p.fullName, 'lg')}<div class="grow"><div class="big">${esc(p.fullName)}</div><div class="meta">${esc([p.nickName && `“${p.nickName}”`, p.playingRole, p.battingStyle, p.bowlingStyle].filter(Boolean).join(' · ') || 'Player')}</div>${p.bio ? `<div class="meta" style="margin-top:6px">${esc(p.bio)}</div>` : ''}</div></div>
+    <div class="result"><span>${n0(c0.matches)} matches · ${n0(c0.runs)} runs · ${n0(c0.wickets)} wickets · ${n0((c0.catches || 0) + (c0.runOutsEffected || 0) + (c0.stumpings || 0))} dismissals in the field</span>${p.isActive ? '<span class="pill ok">Active</span>' : '<span class="pill">Inactive</span>'}</div></section>
+    <div class="tabs">${[['rec', 'Overview'], ['bat', 'Batting'], ['bowl', 'Bowling'], ['field', 'Fielding'], ['cap', 'Captaincy'], ['hist', 'Matches'], ['vsb', 'vs Bowlers'], ['vsbt', 'vs Batters'], ['vsf', 'Fielding vs'], ['vsc', 'vs Captains'], ['ps', 'Partnerships']].map(([k, t], i) => `<button data-t="${k}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div><div id="tabv"></div>`;
+  const tv = $('#tabv');
+  const conf = async (path, cols, sortF) => { tv.innerHTML = '<div class="spin"></div>'; const r = await get(`stats/confrontations/${id}/${path}`); r.sort(sortF); tv.innerHTML = r.length ? `<div class="tw">${table(cols, r)}</div>` : emptyBox('No data yet'); };
+  const nm = (idk, nk) => ({ t: 'Player', l: 1, cls: 'nm', f: r => `<a href="#/l/${C.lid}/players/${r[idk]}">${esc(r[nk])}</a>` });
+  const show = async k => {
+    if (!c && ['rec', 'bat', 'bowl', 'field', 'cap'].includes(k)) { tv.innerHTML = emptyBox('No stats yet', 'Stats appear after the first match.'); return; }
+    if (k === 'rec') tv.innerHTML = careerTiles(c, 'rec');
+    else if (['bat', 'bowl', 'field', 'cap'].includes(k)) tv.innerHTML = careerTiles(c, k);
+    else if (k === 'hist') {
+      tv.innerHTML = '<div class="spin"></div>';
+      const r = await get(`stats/players/${id}/matches`);
+      tv.innerHTML = r.length ? `<div class="cards">${r.map(m => matchCard(m)).join('')}</div>` : emptyBox('No matches yet');
+    }
+    else if (k === 'vsb') await conf('vs-bowlers', [nm('bowlerId', 'bowlerName'), { t: 'Balls', k: 'balls' }, { t: 'Runs', f: r => `<b>${r.runs}</b>` }, { t: 'Outs', k: 'outs' }, { t: 'SR', f: r => r.balls ? n1(r.runs * 100 / r.balls) : '–' }, { t: '0', k: 'dots' }, { t: '4s', k: 'fours' }, { t: '6s', k: 'sixes' }, { t: 'Bld', k: 'bowled' }, { t: 'Cgt', k: 'caught' }], (a, b) => b.balls - a.balls);
+    else if (k === 'vsbt') await conf('vs-batters', [nm('batterId', 'batterName'), { t: 'Balls', k: 'balls' }, { t: 'Runs', k: 'runs' }, { t: 'Wkts', f: r => `<b>${r.outs}</b>` }, { t: 'Econ', f: r => r.balls ? n1(r.runs * 6 / r.balls, 2) : '–' }, { t: '0', k: 'dots' }, { t: '4s', k: 'fours' }, { t: '6s', k: 'sixes' }], (a, b) => b.balls - a.balls);
+    else if (k === 'vsf') await conf('vs-fielding', [nm('batterId', 'batterName'), { t: 'Catches', k: 'catches' }, { t: 'Run outs', k: 'runOuts' }, { t: 'Stumpings', k: 'stumpings' }, { t: 'Dropped', k: 'droppedCatches' }, { t: 'Total', f: r => `<b>${r.total}</b>` }], (a, b) => b.total - a.total);
+    else if (k === 'vsc') await conf('vs-captains', [nm('opponentCaptainId', 'opponentCaptainName'), { t: 'P', k: 'played' }, { t: 'W', k: 'won' }, { t: 'L', k: 'lost' }, { t: 'T', k: 'tied' }, { t: 'Win %', f: r => `<b>${esc(r.winPctText)}</b>` }, { t: 'NRR', f: r => esc(r.nrrText) }, { t: 'Record', f: r => esc(r.recordText) }], (a, b) => b.played - a.played);
+    else if (k === 'ps') await conf('partnerships', [nm('partnerId', 'partnerName'), { t: 'Inns', k: 'innings' }, { t: 'Runs', f: r => `<b>${r.runs}</b>` }, { t: 'Balls', k: 'balls' }, { t: 'Outs', k: 'outs' }, { t: 'SR', f: r => r.balls ? n1(r.runs * 100 / r.balls) : '–' }, { t: 'His runs', k: 'playerRuns' }, { t: 'Partner runs', k: 'partnerRuns' }], (a, b) => b.runs - a.runs);
+  };
+  $$('.tabs [data-t]', view).forEach(b => b.onclick = () => { $$('.tabs [data-t]', view).forEach(x => x.classList.toggle('on', x === b)); show(b.dataset.t).catch(e => { if (e.name !== 'AbortError') tv.innerHTML = `<div class="err">${esc(e.message)}</div>`; }); });
+  show('rec');
+});
+
+/* ───────────── Teams ───────────── */
+route('teams', async view => {
+  setTop('Teams', C.league?.name || '');
+  view.innerHTML = `<div class="bar">${searchBox('Search team')}<input class="sel" id="tcap" placeholder="Captain name" style="min-width:180px"><span class="count" id="tcount"></span></div>
+    <div style="margin-bottom:14px">${chips([['active', 'Active'], ['inactive', 'Inactive'], ['all', 'All']], 'active', 'data-st')}</div><div id="tlist"></div>`;
+  const f = { q: '', captain: '', status: 'active' };
+  const p = pager($('#tlist'), {
+    loader: skip => get('teams/page', { skip, take: 24, ...f }), wrap: h => `<div class="cards" data-list>${h}</div>`, countEl: $('#tcount'), empty: ['No teams found', ''],
+    draw: it => it.map(t => `<a class="item" href="#/l/${C.lid}/teams/${t.id}">${tlogo(t.id, t.name)}<div class="grow"><div class="t ellip">${esc(t.name)}</div><div class="s ellip">${t.captainName ? 'C · ' + esc(t.captainName) + ' · ' : ''}${t.playerCount} players</div></div>${t.isActive ? '' : '<span class="pill">Inactive</span>'}</a>`).join('')
+  });
+  $('#view input[type=search]').oninput = debounce(e => { f.q = e.target.value.trim(); p.reload(); });
+  $('#tcap').oninput = debounce(e => { f.captain = e.target.value.trim(); p.reload(); });
+  onChips(view, v => { f.status = v; p.reload(); }, 'st');
+});
+route('teams:id', async (view, id) => {
+  const [t, players] = await Promise.all([get(`teams/${id}`), allPlayers()]);
+  const name = pid => players.find(p => p.id === pid)?.fullName || 'Player';
+  setTop(t.name, C.league?.name || '', backBtn(`#/l/${C.lid}/teams`, 'Teams'));
+  const statRow = await get('stats/teams/page', { q: t.name, take: 50 }).then(r => r.items.find(x => x.teamId === id)).catch(() => null);
+  const vs = await get(`stats/teams/${id}/vs`).catch(() => []);
+  const s = statRow || {};
+  view.innerHTML = `<section class="hero"><div class="row" style="gap:18px">${tlogo(id, t.name).replace('class="tlogo', 'style="width:84px;height:84px;border-radius:20px" class="tlogo')}<div class="grow"><div class="big">${esc(t.name)}</div><div class="meta">${t.captainPlayerId ? 'Captain · ' + esc(name(t.captainPlayerId)) + ' · ' : ''}${(t.playerIds || []).length} players</div></div>${t.isActive ? '<span class="pill ok">Active</span>' : '<span class="pill">Inactive</span>'}</div></section>
+    <div class="sect">Record</div><div class="tiles">${tile('Played', s.played ?? 0, 'navy')}${tile('Won', s.won ?? 0, 'gold')}${tile('Lost', s.lost ?? 0)}${tile('Tied', s.tied ?? 0)}${tile('Win %', esc(s.winPctText || '0%'))}${tile('NRR', esc(s.nrrText || '–'))}${tile('Points', s.points ?? 0)}${tile('Tournaments', s.tournaments ?? 0)}${tile('Titles', s.tournamentWon ?? 0)}${tile('Series', s.series ?? 0)}</div>
+    <div class="sect">Squad</div><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr))">${(t.playerIds || []).map(pid => `<a class="item" href="#/l/${C.lid}/players/${pid}">${av(pid, name(pid))}<div class="grow"><div class="t ellip">${esc(name(pid))}</div><div class="s">${pid === t.captainPlayerId ? 'Captain' : (t.playingPlayerIds || []).includes(pid) ? 'Playing XI' : 'Squad'}</div></div></a>`).join('') || emptyBox('No players')}</div>
+    <div class="sect">Head to head</div>${vs.length ? `<div class="tsmall">${table([{ t: 'Opponent', l: 1, cls: 'nm', f: r => esc(r.opponentTeamName) }, { t: 'P', k: 'played' }, { t: 'W', k: 'won' }, { t: 'L', k: 'lost' }, { t: 'T', k: 'tied' }, { t: 'Win %', f: r => esc(r.winPctText) }, { t: 'NRR', f: r => esc(r.nrrText) }, { t: 'RF', k: 'runsFor' }, { t: 'RA', k: 'runsAgainst' }], vs)}</div>` : emptyBox('No matches against other teams yet')}`;
+});

@@ -1,3 +1,4 @@
+using JPL.Services;
 using JPL.ViewModels;
 
 namespace JPL.Pages;
@@ -5,6 +6,7 @@ namespace JPL.Pages;
 public partial class VenuesPage : ContentPage
 {
     private readonly VenuesViewModel _vm;
+    private readonly RefreshGate _refresh = new(liveModule: true);
 
     public VenuesPage(VenuesViewModel vm)
     {
@@ -15,7 +17,7 @@ public partial class VenuesPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        PageSafe.Run(() => _vm.LoadCommand.ExecuteAsync(null));
+        PageSafe.Run(() => _refresh.RunIfStaleAsync(() => _vm.LoadCommand.ExecuteAsync(null), () => string.IsNullOrEmpty(_vm.ErrorMessage)));
     }
 
     private void OnAddClicked(object? sender, EventArgs e)

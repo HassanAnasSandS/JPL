@@ -6,7 +6,7 @@
     Title="Cric360"
     FlyoutBehavior="Flyout"
     FlyoutWidth="280"
-    FlyoutBackgroundColor="{StaticResource Primary}"
+    FlyoutBackgroundColor="{StaticResource Night}"
     FlyoutBackdrop="#99000000"
     FlyoutVerticalScrollMode="Enabled">
     <!-- Custom FlyoutContent is the real menu. Hide the default Shell rows so

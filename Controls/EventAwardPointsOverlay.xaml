@@ -10,15 +10,15 @@
     <Grid IsVisible="{Binding IsOpen}"
           ZIndex="80"
           InputTransparent="False">
-        <BoxView Color="#B8000000">
+        <BoxView Color="#A60A121E">
             <BoxView.GestureRecognizers>
                 <TapGestureRecognizer Command="{Binding CloseCommand}" />
             </BoxView.GestureRecognizers>
         </BoxView>
 
-        <Border BackgroundColor="{AppThemeBinding Light={StaticResource PageBackground}, Dark={StaticResource PageBackgroundDark}}"
+        <Border BackgroundColor="{StaticResource PageBackground}"
                 StrokeThickness="0"
-                StrokeShape="RoundRectangle 18"
+                StrokeShape="RoundRectangle 20"
                 Margin="12,24"
                 MaximumWidthRequest="650"
                 MaximumHeightRequest="760"
@@ -31,16 +31,15 @@
                     <VerticalStackLayout Spacing="3" VerticalOptions="Center">
                         <Label Text="{Binding Title}"
                                FontSize="18"
-                               FontAttributes="Bold"
+                               FontFamily="OpenSansSemibold"
                                TextColor="White" />
                         <Label Text="{Binding Subtitle}"
                                FontSize="11"
-                               TextColor="#B8C4D4" />
+                               TextColor="{StaticResource NightMuted}" />
                     </VerticalStackLayout>
                     <Button Grid.Column="1"
                             Text="✕"
                             Style="{StaticResource GoldButton}"
-                            Padding="10,6"
                             FontSize="13"
                             VerticalOptions="Center"
                             Command="{Binding CloseCommand}" />
@@ -48,18 +47,17 @@
 
                 <Grid Grid.Row="1" ColumnDefinitions="38,*,Auto"
                       Padding="12,8"
-                      BackgroundColor="{AppThemeBinding Light=#EAF0F6, Dark=#20364B}">
-                    <Label Text="#" FontSize="10" FontAttributes="Bold" TextColor="#718096" HorizontalTextAlignment="Center" />
-                    <Label Grid.Column="1" Text="{Binding CategoryColumnsLabel}" FontSize="10" FontAttributes="Bold" CharacterSpacing="0.5" TextColor="#718096" />
-                    <Label Grid.Column="2" Text="POINTS" FontSize="10" FontAttributes="Bold" CharacterSpacing="0.5" TextColor="#718096" />
+                      BackgroundColor="{StaticResource SurfaceMuted}">
+                    <Label Text="#" FontSize="11" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextSecondary}" HorizontalTextAlignment="Center" />
+                    <Label Grid.Column="1" Text="{Binding CategoryColumnsLabel}" FontSize="11" FontFamily="OpenSansSemibold" CharacterSpacing="0.5" TextColor="{StaticResource TextSecondary}" />
+                    <Label Grid.Column="2" Text="POINTS" FontSize="11" FontFamily="OpenSansSemibold" CharacterSpacing="0.5" TextColor="{StaticResource TextSecondary}" />
                 </Grid>
 
                 <ScrollView Grid.Row="2" Padding="12,10">
                     <VerticalStackLayout Spacing="8">
                         <ActivityIndicator IsRunning="{Binding IsBusy}"
                                            IsVisible="{Binding IsBusy}"
-                                           HorizontalOptions="Center"
-                                           Color="{StaticResource Secondary}" />
+                                           HorizontalOptions="Center" />
                         <Label Text="{Binding ErrorText}"
                                IsVisible="{Binding ShowError}"
                                TextColor="{StaticResource Danger}"
@@ -74,51 +72,51 @@
                                              Spacing="6">
                             <BindableLayout.ItemTemplate>
                                 <DataTemplate x:DataType="svc:MatchPointsRow">
-                                    <Border BackgroundColor="{AppThemeBinding Light=White, Dark=#152A3F}"
-                                            Stroke="#D8E0EA"
+                                    <Border BackgroundColor="{StaticResource CardBackground}"
+                                            Stroke="{StaticResource Outline}"
                                             StrokeThickness="1"
-                                            StrokeShape="RoundRectangle 10"
+                                            StrokeShape="RoundRectangle 12"
                                             Padding="10,8">
                                         <Grid ColumnDefinitions="32,*,Auto" ColumnSpacing="9">
-                                            <Border BackgroundColor="{AppThemeBinding Light=#EDF2F7, Dark=#26394D}"
+                                            <Border BackgroundColor="{StaticResource SurfaceMuted}"
                                                     StrokeThickness="0"
                                                     WidthRequest="28"
                                                     HeightRequest="28"
-                                                    StrokeShape="RoundRectangle 14"
+                                                    StrokeShape="RoundRectangle 16"
                                                     VerticalOptions="Center">
                                                 <Label Text="{Binding RankText}"
                                                        FontSize="11"
-                                                       FontAttributes="Bold"
+                                                       FontFamily="OpenSansSemibold"
                                                        HorizontalOptions="Center"
                                                        VerticalOptions="Center"
-                                                       TextColor="{StaticResource Secondary}" />
+                                                       TextColor="{StaticResource AccentText}" />
                                             </Border>
                                             <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="5">
                                                     <Label Text="{Binding PlayerName}"
                                                            FontSize="12"
-                                                           FontAttributes="Bold"
-                                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=White}"
+                                                           FontFamily="OpenSansSemibold"
+                                                           TextColor="{StaticResource TextPrimary}"
                                                            LineBreakMode="TailTruncation"
                                                            MaxLines="1" />
                                                     <Label Grid.Column="1"
                                                            Text="★ WINNER"
-                                                           FontSize="8"
-                                                           FontAttributes="Bold"
-                                                           TextColor="{StaticResource Secondary}"
+                                                           FontSize="11"
+                                                           FontFamily="OpenSansSemibold"
+                                                           TextColor="{StaticResource AccentText}"
                                                            IsVisible="{Binding IsPlayerOfTheMatch}" />
                                                 </Grid>
                                                 <Label Text="{Binding BreakdownText}"
-                                                       FontSize="10"
-                                                       TextColor="{AppThemeBinding Light=#64748B, Dark=#B8C4D4}"
+                                                       FontSize="11"
+                                                       TextColor="{StaticResource TextSecondary}"
                                                        LineBreakMode="TailTruncation" />
                                             </VerticalStackLayout>
                                             <Label Grid.Column="2"
                                                    Text="{Binding PointsText}"
                                                    FontSize="18"
-                                                   FontAttributes="Bold"
+                                                   FontFamily="OpenSansSemibold"
                                                    VerticalOptions="Center"
-                                                   TextColor="{StaticResource Secondary}" />
+                                                   TextColor="{StaticResource AccentText}" />
                                             <Button Grid.ColumnSpan="3"
                                                     Text=""
                                                     BackgroundColor="#01000000"
@@ -142,14 +140,14 @@
         <Grid IsVisible="{Binding IsDetailOpen}"
               ZIndex="90"
               InputTransparent="False">
-            <BoxView Color="#CC000000">
+            <BoxView Color="#A60A121E">
                 <BoxView.GestureRecognizers>
                     <TapGestureRecognizer Command="{Binding CloseDetailCommand}" />
                 </BoxView.GestureRecognizers>
             </BoxView>
-            <Border BackgroundColor="{AppThemeBinding Light={StaticResource PageBackground}, Dark={StaticResource PageBackgroundDark}}"
+            <Border BackgroundColor="{StaticResource PageBackground}"
                     StrokeThickness="0"
-                    StrokeShape="RoundRectangle 18"
+                    StrokeShape="RoundRectangle 20"
                     Margin="12"
                     MaximumWidthRequest="560"
                     MaximumHeightRequest="680"
@@ -161,22 +159,21 @@
                           BackgroundColor="{StaticResource Primary}">
                         <VerticalStackLayout Spacing="2" VerticalOptions="Center">
                             <Label Text="{Binding SelectedPointsLabel}"
-                                   FontSize="9"
-                                   FontAttributes="Bold"
+                                   FontSize="11"
+                                   FontFamily="OpenSansSemibold"
                                    CharacterSpacing="0.7"
                                    TextColor="{StaticResource Secondary}" />
                             <Label Text="{Binding SelectedPlayer.PlayerName}"
                                    FontSize="19"
-                                   FontAttributes="Bold"
+                                   FontFamily="OpenSansSemibold"
                                    TextColor="White" />
                             <Label Text="{Binding SelectedPlayer.TeamName}"
                                    FontSize="11"
-                                   TextColor="#B8C4D4" />
+                                   TextColor="{StaticResource NightMuted}" />
                         </VerticalStackLayout>
                         <Button Grid.Column="1"
                                 Text="✕"
                                 Style="{StaticResource GoldButton}"
-                                Padding="10,6"
                                 FontSize="13"
                                 VerticalOptions="Start"
                                 Command="{Binding CloseDetailCommand}" />
@@ -190,20 +187,20 @@
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                     <VerticalStackLayout Spacing="2" VerticalOptions="Center">
                                         <Label Text="EVENT POINTS BREAKDOWN"
-                                               FontSize="9"
-                                               FontAttributes="Bold"
+                                               FontSize="11"
+                                               FontFamily="OpenSansSemibold"
                                                CharacterSpacing="0.7"
-                                               TextColor="#B8C4D4" />
+                                               TextColor="{StaticResource NightMuted}" />
                                         <Label Text="{Binding SelectedPlayer.ImpactText}"
                                                FontSize="11"
-                                               FontAttributes="Bold"
+                                               FontFamily="OpenSansSemibold"
                                                TextColor="White"
                                                LineBreakMode="WordWrap" />
                                     </VerticalStackLayout>
                                     <Label Grid.Column="1"
                                            Text="{Binding SelectedPlayer.PointsText}"
                                            FontSize="28"
-                                           FontAttributes="Bold"
+                                           FontFamily="OpenSansSemibold"
                                            VerticalOptions="Center"
                                            TextColor="{StaticResource Secondary}" />
                                 </Grid>
@@ -214,31 +211,31 @@
                                 <Grid ColumnDefinitions="*,Auto">
                                     <Label Text="Earned"
                                            FontSize="12"
-                                           FontAttributes="Bold"
-                                           TextColor="#15803D" />
+                                           FontFamily="OpenSansSemibold"
+                                           TextColor="{StaticResource Success}" />
                                     <Label Grid.Column="1"
                                            Text="{Binding SelectedPlayer.AwardPositiveTotalText}"
                                            FontSize="12"
-                                           FontAttributes="Bold"
-                                           TextColor="#15803D" />
+                                           FontFamily="OpenSansSemibold"
+                                           TextColor="{StaticResource Success}" />
                                 </Grid>
                                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding SelectedPlayer.AwardPositiveFactors}"
                                                      Spacing="6">
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate x:DataType="svc:RankingFactorLine">
                                             <Border StrokeThickness="0"
-                                                    BackgroundColor="#EAF7EE"
+                                                    BackgroundColor="{StaticResource SuccessSoft}"
                                                     Padding="10,8"
-                                                    StrokeShape="RoundRectangle 10">
+                                                    StrokeShape="RoundRectangle 12">
                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                     <VerticalStackLayout Spacing="2">
-                                                        <Label Text="{Binding MatchTitle}" FontSize="9" TextColor="#718096" />
-                                                        <Label Text="{Binding Label}" FontSize="12" FontAttributes="Bold"
+                                                        <Label Text="{Binding MatchTitle}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
+                                                        <Label Text="{Binding Label}" FontSize="12" FontFamily="OpenSansSemibold"
                                                                TextColor="{StaticResource TextPrimary}" />
-                                                        <Label Text="{Binding Stat}" FontSize="10" TextColor="#64748B" />
+                                                        <Label Text="{Binding Stat}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
                                                     </VerticalStackLayout>
                                                     <Label Grid.Column="1" Text="{Binding PointsText}" FontSize="13"
-                                                           FontAttributes="Bold" VerticalOptions="Center"
+                                                           FontFamily="OpenSansSemibold" VerticalOptions="Center"
                                                            TextColor="{Binding PointsColor}" />
                                                 </Grid>
                                             </Border>
@@ -252,31 +249,31 @@
                                 <Grid ColumnDefinitions="*,Auto">
                                     <Label Text="Negative / shortfall"
                                            FontSize="12"
-                                           FontAttributes="Bold"
-                                           TextColor="#C62828" />
+                                           FontFamily="OpenSansSemibold"
+                                           TextColor="{StaticResource Danger}" />
                                     <Label Grid.Column="1"
                                            Text="{Binding SelectedPlayer.AwardNegativeTotalText}"
                                            FontSize="12"
-                                           FontAttributes="Bold"
-                                           TextColor="#C62828" />
+                                           FontFamily="OpenSansSemibold"
+                                           TextColor="{StaticResource Danger}" />
                                 </Grid>
                                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding SelectedPlayer.AwardNegativeFactors}"
                                                      Spacing="6">
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate x:DataType="svc:RankingFactorLine">
                                             <Border StrokeThickness="0"
-                                                    BackgroundColor="#FDECEC"
+                                                    BackgroundColor="{StaticResource DangerSoft}"
                                                     Padding="10,8"
-                                                    StrokeShape="RoundRectangle 10">
+                                                    StrokeShape="RoundRectangle 12">
                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                     <VerticalStackLayout Spacing="2">
-                                                        <Label Text="{Binding MatchTitle}" FontSize="9" TextColor="#718096" />
-                                                        <Label Text="{Binding Label}" FontSize="12" FontAttributes="Bold"
+                                                        <Label Text="{Binding MatchTitle}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
+                                                        <Label Text="{Binding Label}" FontSize="12" FontFamily="OpenSansSemibold"
                                                                TextColor="{StaticResource TextPrimary}" />
-                                                        <Label Text="{Binding Stat}" FontSize="10" TextColor="#64748B" />
+                                                        <Label Text="{Binding Stat}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
                                                     </VerticalStackLayout>
                                                     <Label Grid.Column="1" Text="{Binding PointsText}" FontSize="13"
-                                                           FontAttributes="Bold" VerticalOptions="Center"
+                                                           FontFamily="OpenSansSemibold" VerticalOptions="Center"
                                                            TextColor="{Binding PointsColor}" />
                                                 </Grid>
                                             </Border>
@@ -293,25 +290,25 @@
 
                             <Label Text="BATTING"
                                    IsVisible="False"
-                                   FontSize="10"
-                                   FontAttributes="Bold"
+                                   FontSize="11"
+                                   FontFamily="OpenSansSemibold"
                                    CharacterSpacing="0.7"
-                                   TextColor="{StaticResource Secondary}" />
+                                   TextColor="{StaticResource AccentText}" />
                             <VerticalStackLayout IsVisible="False" BindableLayout.ItemsSource="{Binding SelectedPlayer.BattingFactors}" Spacing="5">
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="svc:RankingPart">
-                                        <Border BackgroundColor="{AppThemeBinding Light=White, Dark=#152A3F}"
-                                                Stroke="#D8E0EA" StrokeThickness="1"
+                                        <Border BackgroundColor="{StaticResource CardBackground}"
+                                                Stroke="{StaticResource Outline}" StrokeThickness="1"
                                                 StrokeShape="RoundRectangle 8" Padding="9,6">
                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                 <VerticalStackLayout Spacing="1">
-                                                    <Label Text="{Binding MatchTitle}" FontSize="9" TextColor="#718096" />
-                                                    <Label Text="{Binding Label}" FontSize="11" FontAttributes="Bold"
-                                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=White}" />
-                                                    <Label Text="{Binding Stat}" FontSize="10" TextColor="#718096" />
+                                                    <Label Text="{Binding MatchTitle}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
+                                                    <Label Text="{Binding Label}" FontSize="11" FontFamily="OpenSansSemibold"
+                                                           TextColor="{StaticResource TextPrimary}" />
+                                                    <Label Text="{Binding Stat}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
                                                 </VerticalStackLayout>
-                                                <Label Grid.Column="1" Text="{Binding PointsText}" FontSize="12" FontAttributes="Bold"
-                                                       VerticalOptions="Center" TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=White}" />
+                                                <Label Grid.Column="1" Text="{Binding PointsText}" FontSize="12" FontFamily="OpenSansSemibold"
+                                                       VerticalOptions="Center" TextColor="{StaticResource TextPrimary}" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -320,25 +317,25 @@
 
                             <Label Text="BOWLING"
                                    IsVisible="False"
-                                   FontSize="10"
-                                   FontAttributes="Bold"
+                                   FontSize="11"
+                                   FontFamily="OpenSansSemibold"
                                    CharacterSpacing="0.7"
-                                   TextColor="{StaticResource Secondary}" />
+                                   TextColor="{StaticResource AccentText}" />
                             <VerticalStackLayout IsVisible="False" BindableLayout.ItemsSource="{Binding SelectedPlayer.BowlingFactors}" Spacing="5">
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="svc:RankingPart">
-                                        <Border BackgroundColor="{AppThemeBinding Light=White, Dark=#152A3F}"
-                                                Stroke="#D8E0EA" StrokeThickness="1"
+                                        <Border BackgroundColor="{StaticResource CardBackground}"
+                                                Stroke="{StaticResource Outline}" StrokeThickness="1"
                                                 StrokeShape="RoundRectangle 8" Padding="9,6">
                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                 <VerticalStackLayout Spacing="1">
-                                                    <Label Text="{Binding MatchTitle}" FontSize="9" TextColor="#718096" />
-                                                    <Label Text="{Binding Label}" FontSize="11" FontAttributes="Bold"
-                                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=White}" />
-                                                    <Label Text="{Binding Stat}" FontSize="10" TextColor="#718096" />
+                                                    <Label Text="{Binding MatchTitle}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
+                                                    <Label Text="{Binding Label}" FontSize="11" FontFamily="OpenSansSemibold"
+                                                           TextColor="{StaticResource TextPrimary}" />
+                                                    <Label Text="{Binding Stat}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
                                                 </VerticalStackLayout>
-                                                <Label Grid.Column="1" Text="{Binding PointsText}" FontSize="12" FontAttributes="Bold"
-                                                       VerticalOptions="Center" TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=White}" />
+                                                <Label Grid.Column="1" Text="{Binding PointsText}" FontSize="12" FontFamily="OpenSansSemibold"
+                                                       VerticalOptions="Center" TextColor="{StaticResource TextPrimary}" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -347,25 +344,25 @@
 
                             <Label Text="FIELDING"
                                    IsVisible="False"
-                                   FontSize="10"
-                                   FontAttributes="Bold"
+                                   FontSize="11"
+                                   FontFamily="OpenSansSemibold"
                                    CharacterSpacing="0.7"
-                                   TextColor="{StaticResource Secondary}" />
+                                   TextColor="{StaticResource AccentText}" />
                             <VerticalStackLayout IsVisible="False" BindableLayout.ItemsSource="{Binding SelectedPlayer.FieldingFactors}" Spacing="5">
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="svc:RankingPart">
-                                        <Border BackgroundColor="{AppThemeBinding Light=White, Dark=#152A3F}"
-                                                Stroke="#D8E0EA" StrokeThickness="1"
+                                        <Border BackgroundColor="{StaticResource CardBackground}"
+                                                Stroke="{StaticResource Outline}" StrokeThickness="1"
                                                 StrokeShape="RoundRectangle 8" Padding="9,6">
                                             <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                 <VerticalStackLayout Spacing="1">
-                                                    <Label Text="{Binding MatchTitle}" FontSize="9" TextColor="#718096" />
-                                                    <Label Text="{Binding Label}" FontSize="11" FontAttributes="Bold"
-                                                           TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=White}" />
-                                                    <Label Text="{Binding Stat}" FontSize="10" TextColor="#718096" />
+                                                    <Label Text="{Binding MatchTitle}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
+                                                    <Label Text="{Binding Label}" FontSize="11" FontFamily="OpenSansSemibold"
+                                                           TextColor="{StaticResource TextPrimary}" />
+                                                    <Label Text="{Binding Stat}" FontSize="11" TextColor="{StaticResource TextSecondary}" />
                                                 </VerticalStackLayout>
-                                                <Label Grid.Column="1" Text="{Binding PointsText}" FontSize="12" FontAttributes="Bold"
-                                                       VerticalOptions="Center" TextColor="{AppThemeBinding Light={StaticResource Primary}, Dark=White}" />
+                                                <Label Grid.Column="1" Text="{Binding PointsText}" FontSize="12" FontFamily="OpenSansSemibold"
+                                                       VerticalOptions="Center" TextColor="{StaticResource TextPrimary}" />
                                             </Grid>
                                         </Border>
                                     </DataTemplate>
@@ -373,8 +370,8 @@
                             </VerticalStackLayout>
 
                             <Label Text="{Binding RulesText}"
-                                   FontSize="10"
-                                   TextColor="#8A9BB0"
+                                   FontSize="11"
+                                   TextColor="{StaticResource TextSecondary}"
                                    LineBreakMode="WordWrap" />
                         </VerticalStackLayout>
                     </ScrollView>

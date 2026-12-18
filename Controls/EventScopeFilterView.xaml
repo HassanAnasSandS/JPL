@@ -10,70 +10,42 @@
             <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
                 <HorizontalStackLayout Spacing="8">
                     <Button Text="All"
-                            Padding="12,6"
-                            FontSize="12"
-                            FontAttributes="Bold"
-                            CornerRadius="8"
-                            MinimumHeightRequest="34"
-                            BackgroundColor="#EEF1F5"
-                            TextColor="{StaticResource Primary}"
                             Command="{Binding SelectModeCommand}"
-                            CommandParameter="none">
+                            CommandParameter="none" Style="{StaticResource FilterChip}">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsModeNone}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                                <Setter Property="TextColor" Value="White" />
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
                     <Button Text="Tournament"
-                            Padding="12,6"
-                            FontSize="12"
-                            FontAttributes="Bold"
-                            CornerRadius="8"
-                            MinimumHeightRequest="34"
-                            BackgroundColor="#EEF1F5"
-                            TextColor="{StaticResource Primary}"
                             Command="{Binding SelectModeCommand}"
-                            CommandParameter="tournament">
+                            CommandParameter="tournament" Style="{StaticResource FilterChip}">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsModeTournament}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                                <Setter Property="TextColor" Value="White" />
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
                     <Button Text="Series"
-                            Padding="12,6"
-                            FontSize="12"
-                            FontAttributes="Bold"
-                            CornerRadius="8"
-                            MinimumHeightRequest="34"
-                            BackgroundColor="#EEF1F5"
-                            TextColor="{StaticResource Primary}"
                             Command="{Binding SelectModeCommand}"
-                            CommandParameter="series">
+                            CommandParameter="series" Style="{StaticResource FilterChip}">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsModeSeries}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                                <Setter Property="TextColor" Value="White" />
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>
                     <Button Text="Matches"
-                            Padding="12,6"
-                            FontSize="12"
-                            FontAttributes="Bold"
-                            CornerRadius="8"
-                            MinimumHeightRequest="34"
-                            BackgroundColor="#EEF1F5"
-                            TextColor="{StaticResource Primary}"
                             Command="{Binding SelectModeCommand}"
-                            CommandParameter="matches">
+                            CommandParameter="matches" Style="{StaticResource FilterChip}">
                         <Button.Triggers>
                             <DataTrigger TargetType="Button" Binding="{Binding IsModeMatch}" Value="True">
                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                                <Setter Property="TextColor" Value="White" />
                             </DataTrigger>
                         </Button.Triggers>
                     </Button>

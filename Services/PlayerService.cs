@@ -7,7 +7,7 @@ namespace JPL.Services;
 public interface IPlayerService
 {
     Task<IReadOnlyList<Player>> GetAllAsync(CancellationToken ct = default);
-    Task<ApiPagedResult<Player>> GetPageAsync(int skip, string? q, int status, CancellationToken ct = default);
+    Task<ApiPagedResult<Player>> GetPageAsync(int skip, PlayerListFilter filter, CancellationToken ct = default);
     /// <summary>Active players only — for team create/update squad pickers.</summary>
     Task<IReadOnlyList<Player>> GetActiveAsync(CancellationToken ct = default);
     Task<Player?> GetAsync(Guid id, CancellationToken ct = default);
@@ -16,6 +16,11 @@ public interface IPlayerService
     Task SetActiveAsync(Guid id, bool isActive, CancellationToken ct = default);
     Task SoftDeleteAsync(Guid id, CancellationToken ct = default);
 }
+
+/// <param name="Status">0 = all, 1 = active, 2 = deactive.</param>
+/// <param name="Role">batter, bowler, allrounder, keeper; null = any.</param>
+/// <param name="Hand">right, left; null = any.</param>
+public sealed record PlayerListFilter(string? Q = null, int Status = 0, string? Role = null, string? Hand = null);
 
 public sealed record PlayerDraft(
     string FullName,
@@ -89,29 +94,29 @@ public sealed class PlayerService : IPlayerService
             .ThenBy(player => player.FullName)
             .ToListAsync(ct);
 
-    public async Task<ApiPagedResult<Player>> GetPageAsync(int skip, string? q, int status, CancellationToken ct = default)
+    public async Task<ApiPagedResult<Player>> GetPageAsync(int skip, PlayerListFilter filter, CancellationToken ct = default)
     {
-        var statusKey = status switch { 1 => "active", 2 => "inactive", _ => null };
+        var statusKey = filter.Status switch { 1 => "active", 2 => "inactive", _ => null };
         if (!LeagueSyncPolicy.UsesLocalStorage(_auth.Current))
         {
-            var live = await _api.GetPlayersPageAsync(skip, q, statusKey, ct).ConfigureAwait(false);
+            var live = await _api.GetPlayersPageAsync(skip, filter.Q, statusKey, filter.Role, filter.Hand, ct).ConfigureAwait(false);
             return live.WithItems((live.Items ?? []).Where(player => !player.IsDeleted).Select(ToEntity).ToList());
         }
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         if (await LocalCacheGate.PreferLocalAsync(db, _auth.Current, ct).ConfigureAwait(false))
-            return await LoadLocalPageAsync(db, skip, q, status, ct).ConfigureAwait(false);
+            return await LoadLocalPageAsync(db, skip, filter, ct).ConfigureAwait(false);
 
         try
         {
             using var timeout = LocalCacheGate.ShortNetworkCts(ct);
-            var page = await _api.GetPlayersPageAsync(skip, q, statusKey, timeout.Token).ConfigureAwait(false);
+            var page = await _api.GetPlayersPageAsync(skip, filter.Q, statusKey, filter.Role, filter.Hand, timeout.Token).ConfigureAwait(false);
             await CachePlayersAsync(page.Items ?? [], ct).ConfigureAwait(false);
             return page.WithItems((page.Items ?? []).Where(player => !player.IsDeleted).Select(ToEntity).ToList());
         }
         catch (Exception ex) when (ex is OfflineException || NetworkUi.IsNetworkFailure(ex)
                                    || ex is OperationCanceledException || ex is DbUpdateException)
         {
-            return await LoadLocalPageAsync(db, skip, q, status, ct).ConfigureAwait(false);
+            return await LoadLocalPageAsync(db, skip, filter, ct).ConfigureAwait(false);
         }
     }
 
@@ -147,23 +152,53 @@ public sealed class PlayerService : IPlayerService
     }
 
     private static async Task<ApiPagedResult<Player>> LoadLocalPageAsync(
-        JplDbContext db, int skip, string? q, int status, CancellationToken ct)
+        JplDbContext db, int skip, PlayerListFilter filter, CancellationToken ct)
     {
         var query = db.Players.AsNoTracking().AsQueryable();
-        if (!string.IsNullOrWhiteSpace(q))
+        var activeCount = await query.CountAsync(player => player.IsActive, ct).ConfigureAwait(false);
+        var inactiveCount = await query.CountAsync(player => !player.IsActive, ct).ConfigureAwait(false);
+        if (!string.IsNullOrWhiteSpace(filter.Q))
         {
-            var term = q.Trim();
-            query = query.Where(player => player.FullName.Contains(term)
-                || (player.NickName != null && player.NickName.Contains(term)));
+            // SQLite compares capital and small letters as different, so compare in lower case.
+            var term = filter.Q.Trim().ToLowerInvariant();
+            query = query.Where(player => player.FullName.ToLower().Contains(term)
+                || (player.NickName != null && player.NickName.ToLower().Contains(term)));
         }
-        if (status == 1) query = query.Where(player => player.IsActive);
-        if (status == 2) query = query.Where(player => !player.IsActive);
+        if (filter.Status == 1) query = query.Where(player => player.IsActive);
+        if (filter.Status == 2) query = query.Where(player => !player.IsActive);
+        query = WhereHand(WhereRole(query, filter.Role), filter.Hand);
         var total = await query.CountAsync(ct).ConfigureAwait(false);
         var items = await query.OrderByDescending(player => player.IsActive)
             .ThenBy(player => player.FullName).Skip(Math.Max(0, skip)).Take(ListPaging.PageSize)
             .ToListAsync(ct).ConfigureAwait(false);
-        return new ApiPagedResult<Player>(items, total, Math.Max(0, skip), ListPaging.PageSize);
+        return new ApiPagedResult<Player>(items, total, Math.Max(0, skip), ListPaging.PageSize, activeCount, inactiveCount);
     }
+
+    // Role and batting style are free text, so match by words. Same rules as PlayersController on the server.
+    private static IQueryable<Player> WhereRole(IQueryable<Player> query, string? role)
+        => role switch
+        {
+            "batter" => query.Where(p => EF.Functions.Like(p.PlayingRole!, "%bat%")
+                                         && !EF.Functions.Like(p.PlayingRole!, "%all%")
+                                         && !EF.Functions.Like(p.PlayingRole!, "%keep%")
+                                         && !EF.Functions.Like(p.PlayingRole!, "%wk%")),
+            "bowler" => query.Where(p => EF.Functions.Like(p.PlayingRole!, "%bowl%")
+                                         && !EF.Functions.Like(p.PlayingRole!, "%all%")),
+            "allrounder" => query.Where(p => EF.Functions.Like(p.PlayingRole!, "%all%round%")),
+            "keeper" => query.Where(p => EF.Functions.Like(p.PlayingRole!, "%keep%")
+                                         || EF.Functions.Like(p.PlayingRole!, "%wk%")),
+            _ => query
+        };
+
+    private static IQueryable<Player> WhereHand(IQueryable<Player> query, string? hand)
+        => hand switch
+        {
+            "right" => query.Where(p => EF.Functions.Like(p.BattingStyle!, "%right%")
+                                        || EF.Functions.Like(p.BattingStyle!, "rh%")),
+            "left" => query.Where(p => EF.Functions.Like(p.BattingStyle!, "%left%")
+                                       || EF.Functions.Like(p.BattingStyle!, "lh%")),
+            _ => query
+        };
 
     public async Task<Player> CreateAsync(PlayerDraft draft, CancellationToken ct = default)
     {

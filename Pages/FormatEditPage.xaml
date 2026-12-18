@@ -9,7 +9,7 @@
              HideSoftInputOnTapped="True">
 
     <ScrollView>
-        <VerticalStackLayout Padding="16" Spacing="14">
+        <VerticalStackLayout Padding="{OnIdiom Phone=14, Default=24}" MaximumWidthRequest="640" Spacing="14">
             <Border Style="{StaticResource CardBorder}" Padding="14">
                 <VerticalStackLayout Spacing="12">
                     <Label Text="Format name *" Style="{StaticResource SectionLabel}" />
@@ -18,37 +18,37 @@
                            MaxLength="160"
                            FontSize="16" />
 
-                    <Label Text="Match type *" FontAttributes="Bold" Style="{StaticResource BodyLabel}" />
+                    <Label Text="Match type *" FontFamily="OpenSansSemibold" Style="{StaticResource BodyLabel}" />
                     <Picker Title="Match type"
                             ItemsSource="{Binding TypeOptions}"
                             ItemDisplayBinding="{Binding Label}"
                             SelectedItem="{Binding SelectedType}" />
                     <Label Text="{Binding FormatHint}" Style="{StaticResource MutedLabel}" />
 
-                    <HorizontalStackLayout Spacing="12" jpl:ToggleOnTap.Enable="True">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" jpl:ToggleOnTap.Enable="True">
                         <Switch IsToggled="{Binding NoOversLimit}"
                                 VerticalOptions="Center" />
-                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                        <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
                             <Label Text="No overs limit"
-                                   FontAttributes="Bold"
+                                   FontFamily="OpenSansSemibold"
                                    Style="{StaticResource BodyLabel}" />
 
                         </VerticalStackLayout>
-                    </HorizontalStackLayout>
+                    </Grid>
 
                     <VerticalStackLayout Spacing="12" IsVisible="{Binding ShowOversFields}">
-                        <HorizontalStackLayout Spacing="12" jpl:ToggleOnTap.Enable="True">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" jpl:ToggleOnTap.Enable="True">
                             <Switch IsToggled="{Binding OversAreMatchTotal}"
                                     VerticalOptions="Center" />
-                            <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                            <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
                                 <Label Text="Whole match overs"
-                                       FontAttributes="Bold"
+                                       FontFamily="OpenSansSemibold"
                                        Style="{StaticResource BodyLabel}" />
 
                             </VerticalStackLayout>
-                        </HorizontalStackLayout>
+                        </Grid>
 
-                        <Label Text="{Binding OversFieldLabel}" FontAttributes="Bold" Style="{StaticResource BodyLabel}" />
+                        <Label Text="{Binding OversFieldLabel}" FontFamily="OpenSansSemibold" Style="{StaticResource BodyLabel}" />
                         <Entry Placeholder="e.g. 8, 20, 50"
                                Text="{Binding OversLimit}"
                                Keyboard="Numeric" />

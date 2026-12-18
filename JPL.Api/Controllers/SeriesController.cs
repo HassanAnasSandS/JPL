@@ -74,7 +74,7 @@ public sealed class SeriesController : ControllerBase
         var query = _db.Series.AsNoTracking().Where(s => !s.IsDeleted);
         var like = Paging.LikePattern(q);
         if (like is not null)
-            query = query.Where(s => EF.Functions.Like(s.Name, like));
+            query = query.Where(s => EF.Functions.Like(s.Name.ToLower(), like));
 
         var total = await query.CountAsync(ct).ConfigureAwait(false);
         var list = await query

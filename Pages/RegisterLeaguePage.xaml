@@ -1,0 +1,216 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:vm="clr-namespace:JPL.ViewModels"
+             x:Class="JPL.Pages.RegisterLeaguePage"
+             x:DataType="vm:RegisterLeagueViewModel"
+             Title="Register your league"
+             Shell.NavBarIsVisible="False"
+             NavigationPage.HasNavigationBar="False"
+             BackgroundColor="{StaticResource Night}"
+             HideSoftInputOnTapped="True">
+    <ContentPage.Resources>
+        <Style x:Key="FieldLabel" TargetType="Label">
+            <Setter Property="FontSize" Value="13" />
+            <Setter Property="FontFamily" Value="OpenSansSemibold" />
+            <Setter Property="TextColor" Value="{StaticResource NightMuted}" />
+            <Setter Property="Margin" Value="0,10,0,0" />
+        </Style>
+        <Style x:Key="FieldHint" TargetType="Label">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextColor" Value="{StaticResource NightDim}" />
+        </Style>
+        <Style x:Key="FieldError" TargetType="Label">
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="TextColor" Value="#FF8A80" />
+            <Style.Triggers>
+                <Trigger TargetType="Label" Property="Text" Value="{x:Null}">
+                    <Setter Property="IsVisible" Value="False" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="CardHeading" TargetType="Label">
+            <Setter Property="FontSize" Value="17" />
+            <Setter Property="FontFamily" Value="OpenSansSemibold" />
+            <Setter Property="TextColor" Value="{StaticResource NightText}" />
+        </Style>
+        <Style x:Key="NightPanel" TargetType="Border">
+            <Setter Property="Stroke" Value="{StaticResource NightLine}" />
+            <Setter Property="StrokeThickness" Value="1" />
+            <Setter Property="BackgroundColor" Value="{StaticResource NightCard}" />
+            <Setter Property="Padding" Value="20" />
+            <Setter Property="StrokeShape" Value="RoundRectangle 20" />
+        </Style>
+    </ContentPage.Resources>
+
+    <Grid>
+        <ScrollView HorizontalScrollBarVisibility="Never" IsEnabled="{Binding IsIdle}">
+            <VerticalStackLayout Padding="20,28,20,32"
+                                 Spacing="16"
+                                 MaximumWidthRequest="560">
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="Register your own league"
+                           FontSize="24"
+                           FontFamily="OpenSansSemibold"
+                           TextColor="{StaticResource NightText}" />
+                    <Label Text="Live scoring, scorecards and player stats for your league. You will be its admin."
+                           FontSize="14"
+                           TextColor="{StaticResource NightMuted}" />
+                </VerticalStackLayout>
+
+                <Border StrokeThickness="0"
+                        BackgroundColor="{StaticResource NightRaised}"
+                        Padding="16,12"
+                        StrokeShape="RoundRectangle 14">
+                    <VerticalStackLayout Spacing="2">
+                        <Label Text="Free for 6 months"
+                               FontSize="15"
+                               FontFamily="OpenSansSemibold"
+                               TextColor="{StaticResource Secondary}" />
+                        <Label Text="After that a subscription fee applies. No payment is needed now."
+                               FontSize="13"
+                               TextColor="{StaticResource NightMuted}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Style="{StaticResource NightPanel}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="Your league" Style="{StaticResource CardHeading}" />
+                        <Label Text="League name" Style="{StaticResource FieldLabel}" />
+                        <Entry Placeholder="e.g. Johar Premier League"
+                               Text="{Binding LeagueName}"
+                               MaxLength="160"
+                               ReturnType="Next" />
+                        <Label Text="{Binding LeagueNameError}" Style="{StaticResource FieldError}" />
+
+                        <Label Text="League logo (optional)" Style="{StaticResource FieldLabel}" />
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="14">
+                            <Border WidthRequest="72"
+                                    HeightRequest="72"
+                                    StrokeThickness="0"
+                                    BackgroundColor="{StaticResource NightRaised}"
+                                    StrokeShape="RoundRectangle 16">
+                                <Image Source="{Binding LogoPreview}" Aspect="AspectFill" />
+                            </Border>
+                            <HorizontalStackLayout Grid.Column="1" Spacing="8" VerticalOptions="Center">
+                                <Button Text="Choose logo"
+                                        BackgroundColor="{StaticResource NightRaised}"
+                                        TextColor="{StaticResource NightText}"
+                                        CornerRadius="12"
+                                        HeightRequest="44"
+                                        Padding="16,0"
+                                        Command="{Binding PickLogoCommand}" />
+                                <Button Text="Remove"
+                                        BackgroundColor="Transparent"
+                                        TextColor="{StaticResource NightMuted}"
+                                        HeightRequest="44"
+                                        Padding="10,0"
+                                        IsVisible="{Binding HasLogo}"
+                                        Command="{Binding RemoveLogoCommand}" />
+                            </HorizontalStackLayout>
+                        </Grid>
+                    </VerticalStackLayout>
+                </Border>
+
+                <Border Style="{StaticResource NightPanel}">
+                    <VerticalStackLayout Spacing="6">
+                        <Label Text="Your admin account" Style="{StaticResource CardHeading}" />
+
+                        <Label Text="WhatsApp number" Style="{StaticResource FieldLabel}" />
+                        <Entry Placeholder="03XX XXXXXXX"
+                               Text="{Binding WhatsApp}"
+                               Keyboard="Telephone"
+                               MaxLength="20"
+                               ReturnType="Next" />
+                        <Label Text="Cric360 contacts you here about your league." Style="{StaticResource FieldHint}" />
+                        <Label Text="{Binding WhatsAppError}" Style="{StaticResource FieldError}" />
+
+                        <Label Text="Username" Style="{StaticResource FieldLabel}" />
+                        <Entry Placeholder="Choose a username"
+                               Text="{Binding Username}"
+                               Keyboard="Plain"
+                               MaxLength="40"
+                               ReturnType="Next" />
+                        <Label Text="You sign in with this. Letters and numbers, no spaces." Style="{StaticResource FieldHint}" />
+                        <Label Text="{Binding UsernameError}" Style="{StaticResource FieldError}" />
+
+                        <Label Text="Password" Style="{StaticResource FieldLabel}" />
+                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                            <Entry Placeholder="At least 6 characters"
+                                   Text="{Binding Password}"
+                                   IsPassword="{Binding IsPasswordHidden}"
+                                   MaxLength="128"
+                                   ReturnType="Next" />
+                            <Button Grid.Column="1"
+                                    Text="{Binding PasswordToggleIcon}"
+                                    Command="{Binding TogglePasswordCommand}"
+                                    BackgroundColor="{StaticResource NightRaised}"
+                                    TextColor="{StaticResource NightText}"
+                                    FontSize="17"
+                                    WidthRequest="48"
+                                    HeightRequest="48"
+                                    CornerRadius="12"
+                                    Padding="0"
+                                    SemanticProperties.Description="Show or hide password" />
+                        </Grid>
+                        <Label Text="{Binding PasswordError}" Style="{StaticResource FieldError}" />
+
+                        <Label Text="Repeat password" Style="{StaticResource FieldLabel}" />
+                        <Entry Placeholder="Same password again"
+                               Text="{Binding ConfirmPassword}"
+                               IsPassword="{Binding IsPasswordHidden}"
+                               MaxLength="128"
+                               ReturnType="Go"
+                               ReturnCommand="{Binding RegisterCommand}" />
+                        <Label Text="{Binding ConfirmError}" Style="{StaticResource FieldError}" />
+                    </VerticalStackLayout>
+                </Border>
+
+                <Label Text="{Binding ErrorMessage}"
+                       Style="{StaticResource FieldError}"
+                       FontSize="14"
+                       HorizontalTextAlignment="Center" />
+
+                <Button Text="Register league"
+                        Style="{StaticResource GoldButton}"
+                        HeightRequest="52"
+                        FontSize="16"
+                        Command="{Binding RegisterCommand}" />
+                <Button Text="Back"
+                        Command="{Binding CancelCommand}"
+                        BackgroundColor="Transparent"
+                        TextColor="{StaticResource NightText}"
+                        BorderColor="{StaticResource NightLine}"
+                        BorderWidth="1"
+                        HeightRequest="52"
+                        FontSize="15"
+                        CornerRadius="12" />
+                <Button Text="{Binding WhatsAppHelp}"
+                        Command="{Binding HelpCommand}"
+                        BackgroundColor="Transparent"
+                        TextColor="{StaticResource Secondary}"
+                        FontSize="14"
+                        HeightRequest="44" />
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <Grid IsVisible="{Binding IsBusy}"
+              ZIndex="10"
+              BackgroundColor="#B30A1626"
+              Padding="28"
+              InputTransparent="False">
+            <Border Style="{StaticResource NightPanel}"
+                    MaximumWidthRequest="420"
+                    HorizontalOptions="Center"
+                    VerticalOptions="Center">
+                <VerticalStackLayout Spacing="16">
+                    <ActivityIndicator IsRunning="{Binding IsBusy}" WidthRequest="44" HeightRequest="44" />
+                    <Label Text="{Binding BusyMessage}"
+                           TextColor="{StaticResource NightText}"
+                           FontSize="15"
+                           HorizontalTextAlignment="Center" />
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+    </Grid>
+</ContentPage>

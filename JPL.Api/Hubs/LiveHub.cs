@@ -14,8 +14,13 @@ public sealed class LiveHub : Hub
     public const string NetsUpdated = "netsUpdated";
 
     private readonly IApiDbFactory _dbs;
+    private readonly SessionTokenService _sessions;
 
-    public LiveHub(IApiDbFactory dbs) => _dbs = dbs;
+    public LiveHub(IApiDbFactory dbs, SessionTokenService sessions)
+    {
+        _dbs = dbs;
+        _sessions = sessions;
+    }
 
     public override async Task OnConnectedAsync()
     {
@@ -55,10 +60,12 @@ public sealed class LiveHub : Hub
                 token = header[prefix.Length..].Trim();
         }
 
-        if (!TryParseUserId(token, out var userId))
+        if (!SessionTokenService.TryParseUserId(token, out var userId))
             return false;
 
         await using var db = _dbs.CreateMaster();
+        if (!await _sessions.ValidateAsync(db, token, userId, Context.ConnectionAborted).ConfigureAwait(false))
+            return false;
         var user = await db.Users.AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == userId && u.IsActive)
             .ConfigureAwait(false);
@@ -68,14 +75,4 @@ public sealed class LiveHub : Hub
         return true;
     }
 
-    private static bool TryParseUserId(string? token, out Guid userId)
-    {
-        userId = Guid.Empty;
-        if (string.IsNullOrWhiteSpace(token))
-            return false;
-        var dot = token.LastIndexOf('.');
-        if (dot <= 0 || dot >= token.Length - 1)
-            return false;
-        return Guid.TryParseExact(token[(dot + 1)..], "N", out userId);
-    }
 }

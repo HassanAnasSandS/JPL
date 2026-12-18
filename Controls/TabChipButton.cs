@@ -15,8 +15,8 @@ public class TabChipButton : Button
     {
         if (!IsEnabled)
             return;
-        BackgroundColor = Color.FromArgb("#D4AF37");
-        TextColor = Color.FromArgb("#0D1B2A");
+        BackgroundColor = Theme.Palette.Get("Secondary");
+        TextColor = Theme.Palette.Get("OnAccent");
         Scale = 0.96;
     }
 

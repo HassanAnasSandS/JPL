@@ -145,34 +145,6 @@ public partial class SeriesListViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SyncAsync(SeriesRow? row)
-    {
-        if (row is null || !CanWrite || !row.NeedsSync) return;
-        try
-        {
-            IsBusy = true;
-            ErrorMessage = null;
-            await _series.EnsureReadyToSyncAsync(row.Id).ConfigureAwait(true);
-            await _sync.FlushSeriesAsync(row.Id).ConfigureAwait(true);
-            try { await _series.GetAsync(row.Id).ConfigureAwait(true); }
-            catch { /* offline */ }
-            await LoadAsync().ConfigureAwait(true);
-            await Shell.Current.DisplayAlert("Sync", "Series matches synced.", "OK").ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = NetworkUi.IsNetworkFailure(ex)
-                ? "Offline — cannot sync right now."
-                : ex.Message;
-            if (NetworkUi.IsNetworkFailure(ex))
-                await NetworkUi.ShowOfflinePopupAsync(ex).ConfigureAwait(true);
-            else
-                await Shell.Current.DisplayAlert("Sync failed", ex.Message, "OK").ConfigureAwait(true);
-        }
-        finally { IsBusy = false; }
-    }
-
-    [RelayCommand]
     private async Task DeleteAsync(SeriesRow? row)
     {
         if (row is null || !row.CanDelete) return;

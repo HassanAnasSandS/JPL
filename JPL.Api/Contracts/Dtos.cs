@@ -10,7 +10,8 @@ public sealed record LoginResponse(
     Guid? LeagueId = null,
     bool NeedsLeaguePicker = false,
     string? WhatsAppNumber = null,
-    string? LeagueName = null);
+    string? LeagueName = null,
+    SubscriptionStatusDto? Subscription = null);
 
 public sealed record LeagueDto(
     Guid Id,
@@ -31,6 +32,16 @@ public sealed record LeagueUpsertRequest(
     bool? IsActive = null,
     bool RemoveImage = false);
 
+/// <summary>Public sign-up form: a new league and its first League Admin.</summary>
+public sealed record LeagueRegisterRequest(
+    string? LeagueName,
+    string? ImageBase64,
+    string? WhatsAppNumber,
+    string? Username,
+    string? Password);
+
+public sealed record LeagueRegisteredDto(Guid LeagueId, string LeagueName, string Username, DateOnly? TrialEndsOn);
+
 /// <summary>SuperAdmin League management row (includes inactive leagues; soft-deleted are hidden).</summary>
 public sealed record LeagueAdminDto(
     Guid Id,
@@ -42,7 +53,53 @@ public sealed record LeagueAdminDto(
     int AdminCount,
     int UserCount,
     int LiveMatchCount = 0,
-    int LiveNetsCount = 0);
+    int LiveNetsCount = 0,
+    SubscriptionStatusDto? Subscription = null);
+
+/// <summary>League subscription state (see SubscriptionRules). Dates are calendar days (yyyy-MM-dd).</summary>
+public sealed record SubscriptionStatusDto(
+    string Phase,
+    DateOnly TrialEndsOn,
+    DateOnly? PaidThrough,
+    DateOnly ExpiresOn,
+    DateOnly GraceEndsOn,
+    int DaysLeft,
+    bool IsReadOnly,
+    bool ShowWarning,
+    string Message);
+
+public sealed record SubscriptionPaymentDto(
+    Guid Id,
+    decimal Amount,
+    string Currency,
+    DateOnly PaidOn,
+    string Method,
+    string? Reference,
+    string? Notes,
+    int Years,
+    DateOnly PeriodStart,
+    DateOnly PeriodEnd,
+    DateTime RecordedAt,
+    bool IsVoided,
+    string? VoidReason);
+
+public sealed record LeagueSubscriptionDetailDto(
+    Guid LeagueId,
+    string LeagueName,
+    SubscriptionStatusDto Status,
+    IReadOnlyList<SubscriptionPaymentDto> Payments);
+
+public sealed record AddSubscriptionPaymentRequest(
+    decimal Amount,
+    DateOnly PaidOn,
+    string Method,
+    string? Reference = null,
+    string? Notes = null,
+    int Years = 1);
+
+public sealed record VoidSubscriptionPaymentRequest(string Reason);
+
+public sealed record SetTrialEndRequest(DateOnly TrialEndsOn);
 
 public sealed record UserDto(
     Guid Id,
@@ -432,6 +489,11 @@ public sealed class TrophyRowDto
 public sealed class AuctionUpsertRequest
 {
     public Guid? Id { get; set; }
+    /// <summary>
+    /// Update only: the version the app loaded. When another device saved in between, the API
+    /// answers 409 so the app reloads and re-applies its change (no lost drafting picks).
+    /// </summary>
+    public long? ExpectedVersion { get; set; }
     public string Title { get; set; } = string.Empty;
     public DateTime AuctionDateUtc { get; set; }
     public string? Notes { get; set; }

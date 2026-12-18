@@ -9,168 +9,103 @@
              Title="Hall of Fame"
              HideSoftInputOnTapped="True">
 
-    <Grid Padding="14" RowDefinitions="Auto,Auto,Auto,Auto,*,Auto" RowSpacing="10">
-        <Grid ColumnDefinitions="*,Auto">
-            <VerticalStackLayout Spacing="2">
-                <Label Text="Hall of Fame"
-                       FontSize="22"
-                       FontAttributes="Bold"
-                       TextColor="{StaticResource Primary}" />
-                
-            </VerticalStackLayout>
-            
-        </Grid>
-
-        <ScrollView Grid.Row="1" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+    <Grid Padding="{OnIdiom Phone=12, Default=20}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="10">
+        <ScrollView Grid.Row="0" Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
             <HorizontalStackLayout Spacing="8">
                 <Button Text="Player of Match"
                         Command="{Binding SelectCategoryCommand}"
-                        CommandParameter="potm"
-                        Padding="14,8"
-                        FontSize="13"
-                        CornerRadius="18"
-                        MinimumHeightRequest="40"
-                        BackgroundColor="#E8EEF5"
-                        TextColor="{StaticResource Primary}">
+                        CommandParameter="potm" Style="{StaticResource FilterChip}">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsPotm}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                            <Setter Property="TextColor" Value="White" />
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
                 <Button Text="Captain Trophies"
                         Command="{Binding SelectCategoryCommand}"
-                        CommandParameter="captain"
-                        Padding="14,8"
-                        FontSize="13"
-                        CornerRadius="18"
-                        MinimumHeightRequest="40"
-                        BackgroundColor="#E8EEF5"
-                        TextColor="{StaticResource Primary}">
+                        CommandParameter="captain" Style="{StaticResource FilterChip}">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsCaptain}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                            <Setter Property="TextColor" Value="White" />
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
                 <Button Text="Tournament Champion"
                         Command="{Binding SelectCategoryCommand}"
-                        CommandParameter="tourchamp"
-                        Padding="14,8"
-                        FontSize="13"
-                        CornerRadius="18"
-                        MinimumHeightRequest="40"
-                        BackgroundColor="#E8EEF5"
-                        TextColor="{StaticResource Primary}">
+                        CommandParameter="tourchamp" Style="{StaticResource FilterChip}">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsTourChamp}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                            <Setter Property="TextColor" Value="White" />
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
                 <Button Text="Series Champion"
                         Command="{Binding SelectCategoryCommand}"
-                        CommandParameter="serieschamp"
-                        Padding="14,8"
-                        FontSize="13"
-                        CornerRadius="18"
-                        MinimumHeightRequest="40"
-                        BackgroundColor="#E8EEF5"
-                        TextColor="{StaticResource Primary}">
+                        CommandParameter="serieschamp" Style="{StaticResource FilterChip}">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsSeriesChamp}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                            <Setter Property="TextColor" Value="White" />
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
                 <Button Text="Player of Tournament"
                         Command="{Binding SelectCategoryCommand}"
-                        CommandParameter="potour"
-                        Padding="14,8"
-                        FontSize="13"
-                        CornerRadius="18"
-                        MinimumHeightRequest="40"
-                        BackgroundColor="#E8EEF5"
-                        TextColor="{StaticResource Primary}">
+                        CommandParameter="potour" Style="{StaticResource FilterChip}">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsPoTour}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                            <Setter Property="TextColor" Value="White" />
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
                 <Button Text="Player of Series"
                         Command="{Binding SelectCategoryCommand}"
-                        CommandParameter="poseries"
-                        Padding="14,8"
-                        FontSize="13"
-                        CornerRadius="18"
-                        MinimumHeightRequest="40"
-                        BackgroundColor="#E8EEF5"
-                        TextColor="{StaticResource Primary}">
+                        CommandParameter="poseries" Style="{StaticResource FilterChip}">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsPoSeries}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                            <Setter Property="TextColor" Value="White" />
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
                 <Button Text="Best Batsman"
                         Command="{Binding SelectCategoryCommand}"
-                        CommandParameter="bestbat"
-                        Padding="14,8"
-                        FontSize="13"
-                        CornerRadius="18"
-                        MinimumHeightRequest="40"
-                        BackgroundColor="#E8EEF5"
-                        TextColor="{StaticResource Primary}">
+                        CommandParameter="bestbat" Style="{StaticResource FilterChip}">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsBestBat}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                            <Setter Property="TextColor" Value="White" />
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
                 <Button Text="Best Bowler"
                         Command="{Binding SelectCategoryCommand}"
-                        CommandParameter="bestbowl"
-                        Padding="14,8"
-                        FontSize="13"
-                        CornerRadius="18"
-                        MinimumHeightRequest="40"
-                        BackgroundColor="#E8EEF5"
-                        TextColor="{StaticResource Primary}">
+                        CommandParameter="bestbowl" Style="{StaticResource FilterChip}">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsBestBowl}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                            <Setter Property="TextColor" Value="White" />
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
                 <Button Text="Best Fielder"
                         Command="{Binding SelectCategoryCommand}"
-                        CommandParameter="bestfield"
-                        Padding="14,8"
-                        FontSize="13"
-                        CornerRadius="18"
-                        MinimumHeightRequest="40"
-                        BackgroundColor="#E8EEF5"
-                        TextColor="{StaticResource Primary}">
+                        CommandParameter="bestfield" Style="{StaticResource FilterChip}">
                     <Button.Triggers>
                         <DataTrigger TargetType="Button" Binding="{Binding IsBestField}" Value="True">
                             <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                            <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                            <Setter Property="TextColor" Value="White" />
                         </DataTrigger>
                     </Button.Triggers>
                 </Button>
             </HorizontalStackLayout>
         </ScrollView>
 
-        <ctrl:FilterDrawer Grid.Row="2"
+        <ctrl:FilterDrawer Grid.Row="1" HorizontalOptions="End" VerticalOptions="Center"
                            HasActiveFilters="{Binding HasActiveFilters}"
                            ClearCommand="{Binding ClearFiltersCommand}">
             <VerticalStackLayout Spacing="8">
@@ -179,43 +114,43 @@
             </VerticalStackLayout>
         </ctrl:FilterDrawer>
 
-        <VerticalStackLayout Grid.Row="3" Spacing="2">
+        <VerticalStackLayout Grid.Row="1" Spacing="2" VerticalOptions="Center" Margin="0,0,120,0">
             <Label Text="{Binding CategoryTitle}"
                    FontSize="16"
-                   FontAttributes="Bold"
-                   TextColor="{StaticResource Primary}" />
+                   FontFamily="OpenSansSemibold"
+                   TextColor="{StaticResource TextPrimary}" />
         </VerticalStackLayout>
 
-        <Grid Grid.Row="4" RowDefinitions="Auto,*" VerticalOptions="Fill">
+        <Grid Grid.Row="2" RowDefinitions="Auto,*" VerticalOptions="Fill">
             <Grid HeightRequest="42"
                   Padding="10,0"
                   ColumnDefinitions="52,*,Auto"
                   ColumnSpacing="12"
                   BackgroundColor="{StaticResource Primary}">
                 <Label Text="#"
-                       FontAttributes="Bold"
+                       FontFamily="OpenSansSemibold"
                        FontSize="12"
                        VerticalOptions="Center"
                        HorizontalTextAlignment="Center"
                        TextColor="{StaticResource Secondary}" />
                 <Label Grid.Column="1"
                        Text="Player"
-                       FontAttributes="Bold"
+                       FontFamily="OpenSansSemibold"
                        FontSize="12"
                        VerticalOptions="Center"
                        TextColor="{StaticResource Secondary}" />
                 <Label Grid.Column="2"
                        Text="Trophies"
-                       FontAttributes="Bold"
+                       FontFamily="OpenSansSemibold"
                        FontSize="12"
                        VerticalOptions="Center"
                        HorizontalTextAlignment="End"
                        TextColor="{StaticResource Secondary}" />
             </Grid>
-        <RefreshView Grid.Row="1"
+        <ctrl:PullRefreshView Grid.Row="1"
                      VerticalOptions="Fill"
-                     IsRefreshing="{Binding IsBusy, Mode=OneWay}"
-                     Command="{Binding LoadCommand}">
+                     Busy="{Binding IsBusy}"
+                     LoadCommand="{Binding LoadCommand}">
             <CollectionView ItemsSource="{Binding Items}"
                             SelectionMode="None"
                             VerticalOptions="Fill"
@@ -225,7 +160,7 @@
                     <VerticalStackLayout Padding="32" Spacing="8" VerticalOptions="Center">
                         <Label Text="No trophies yet"
                                FontSize="16"
-                               FontAttributes="Bold"
+                               FontFamily="OpenSansSemibold"
                                HorizontalOptions="Center"
                                TextColor="{StaticResource TextPrimary}" />
                         <Label Text="Complete matches and award Player of the Match"
@@ -244,16 +179,16 @@
                                 <Border StrokeThickness="0"
                                         BackgroundColor="{StaticResource Primary}"
                                         Padding="10,6"
-                                        StrokeShape="RoundRectangle 10"
+                                        StrokeShape="RoundRectangle 12"
                                         VerticalOptions="Center">
                                     <Label Text="{Binding RankText}"
-                                           FontAttributes="Bold"
+                                           FontFamily="OpenSansSemibold"
                                            FontSize="13"
                                            TextColor="{StaticResource Secondary}" />
                                 </Border>
                                 <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
                                     <Label Text="{Binding PlayerName}"
-                                           FontAttributes="Bold"
+                                           FontFamily="OpenSansSemibold"
                                            FontSize="16"
                                            Style="{StaticResource BodyLabel}" />
                                     <Label Text="{Binding Detail}"
@@ -262,19 +197,19 @@
                                 </VerticalStackLayout>
                                 <Label Grid.Column="2"
                                        Text="{Binding TrophyText}"
-                                       FontAttributes="Bold"
+                                       FontFamily="OpenSansSemibold"
                                        FontSize="13"
                                        VerticalOptions="Center"
-                                       TextColor="{StaticResource Secondary}" />
+                                       TextColor="{StaticResource AccentText}" />
                             </Grid>
                         </Border>
                     </DataTemplate>
                 </CollectionView.ItemTemplate>
             </CollectionView>
-        </RefreshView>
+        </ctrl:PullRefreshView>
         </Grid>
 
-        <Label Grid.Row="5"
+        <Label Grid.Row="3"
                Text="{Binding ErrorMessage}"
                TextColor="{StaticResource Danger}"
                FontSize="12" />

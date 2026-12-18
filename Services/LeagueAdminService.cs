@@ -11,7 +11,17 @@ public sealed record ManagedLeague(
     int AdminCount,
     int UserCount,
     int LiveMatchCount,
-    int LiveNetsCount);
+    int LiveNetsCount,
+    ApiSubscriptionStatus? Subscription = null);
+
+/// <summary>A fee received outside the app (cash / bank / wallet), entered by the platform admin.</summary>
+public sealed record SubscriptionPaymentDraft(
+    decimal Amount,
+    DateOnly PaidOn,
+    string Method,
+    string? Reference,
+    string? Notes,
+    int Years);
 
 /// <summary>Create / edit form values. ImageBytes null + RemoveImage false = keep current image.</summary>
 public sealed record ManagedLeagueDraft(
@@ -35,6 +45,11 @@ public interface ILeagueAdminService
     Task<ManagedLeague> SetActiveAsync(Guid id, bool isActive, CancellationToken ct = default);
     /// <summary>Soft delete (league database is kept). League must be deactivated first.</summary>
     Task DeleteAsync(Guid id, CancellationToken ct = default);
+
+    Task<ApiLeagueSubscriptionDetail> GetSubscriptionAsync(Guid leagueId, CancellationToken ct = default);
+    Task<ApiLeagueSubscriptionDetail> AddPaymentAsync(Guid leagueId, SubscriptionPaymentDraft draft, CancellationToken ct = default);
+    Task<ApiLeagueSubscriptionDetail> VoidPaymentAsync(Guid leagueId, Guid paymentId, string reason, CancellationToken ct = default);
+    Task<ApiLeagueSubscriptionDetail> SetTrialEndAsync(Guid leagueId, DateOnly trialEndsOn, CancellationToken ct = default);
 }
 
 public sealed class LeagueAdminService : ILeagueAdminService
@@ -200,5 +215,52 @@ public sealed class LeagueAdminService : ILeagueAdminService
             d.AdminCount,
             d.UserCount,
             d.LiveMatchCount,
-            d.LiveNetsCount);
+            d.LiveNetsCount,
+            d.Subscription);
+
+    public async Task<ApiLeagueSubscriptionDetail> GetSubscriptionAsync(Guid leagueId, CancellationToken ct = default)
+    {
+        EnsurePlatformAdmin();
+        return await Guard(() => _api.GetLeagueSubscriptionAsync(leagueId, ct)).ConfigureAwait(false);
+    }
+
+    public async Task<ApiLeagueSubscriptionDetail> AddPaymentAsync(
+        Guid leagueId, SubscriptionPaymentDraft draft, CancellationToken ct = default)
+    {
+        EnsurePlatformAdmin();
+        if (draft.Amount <= 0)
+            throw new ArgumentException("Enter the amount received.");
+        if (draft.PaidOn > DateOnly.FromDateTime(DateTime.Today))
+            throw new ArgumentException("Payment date cannot be in the future.");
+        if (string.IsNullOrWhiteSpace(draft.Method))
+            throw new ArgumentException("Choose how the payment was received.");
+        if (draft.Years is < 1 or > 5)
+            throw new ArgumentException("A payment can cover 1 to 5 years.");
+        return await Guard(() => _api.AddLeagueSubscriptionPaymentAsync(leagueId, new
+        {
+            amount = draft.Amount,
+            paidOn = draft.PaidOn,
+            method = draft.Method.Trim(),
+            reference = string.IsNullOrWhiteSpace(draft.Reference) ? null : draft.Reference.Trim(),
+            notes = string.IsNullOrWhiteSpace(draft.Notes) ? null : draft.Notes.Trim(),
+            years = draft.Years
+        }, ct)).ConfigureAwait(false);
+    }
+
+    public async Task<ApiLeagueSubscriptionDetail> VoidPaymentAsync(
+        Guid leagueId, Guid paymentId, string reason, CancellationToken ct = default)
+    {
+        EnsurePlatformAdmin();
+        if (string.IsNullOrWhiteSpace(reason))
+            throw new ArgumentException("Write why this payment is being cancelled.");
+        return await Guard(() => _api.VoidLeagueSubscriptionPaymentAsync(leagueId, paymentId, reason.Trim(), ct))
+            .ConfigureAwait(false);
+    }
+
+    public async Task<ApiLeagueSubscriptionDetail> SetTrialEndAsync(
+        Guid leagueId, DateOnly trialEndsOn, CancellationToken ct = default)
+    {
+        EnsurePlatformAdmin();
+        return await Guard(() => _api.SetLeagueTrialEndAsync(leagueId, trialEndsOn, ct)).ConfigureAwait(false);
+    }
 }

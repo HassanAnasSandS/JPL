@@ -4,6 +4,8 @@
              xmlns:jpl="clr-namespace:JPL"
              xmlns:vm="clr-namespace:JPL.ViewModels"
              xmlns:ctrl="clr-namespace:JPL.Controls"
+             xmlns:svc="clr-namespace:JPL.Services"
+             x:Name="ThisPage"
              x:Class="JPL.Pages.PlayerEditPage"
              x:DataType="vm:PlayerEditViewModel"
              Title="{Binding Title}"
@@ -13,7 +15,7 @@
     <ScrollView VerticalOptions="Fill"
                 VerticalScrollBarVisibility="Default"
                 HorizontalScrollBarVisibility="Never">
-        <VerticalStackLayout Padding="16" Spacing="14" VerticalOptions="Start">
+        <VerticalStackLayout Padding="{OnIdiom Phone=14, Default=24}" MaximumWidthRequest="820" Spacing="14" VerticalOptions="Start">
             <Border Style="{StaticResource CardBorder}"
                     IsVisible="{Binding IsViewMode}">
                 <HorizontalStackLayout Spacing="12" VerticalOptions="Center">
@@ -22,17 +24,17 @@
                                            TappedCommand="{Binding OpenPhotoCommand}" />
                     <VerticalStackLayout Spacing="2" VerticalOptions="Center" HorizontalOptions="Fill">
                         <Label Text="{Binding FullName}"
-                               FontAttributes="Bold"
+                               FontFamily="OpenSansSemibold"
                                FontSize="17"
                                Style="{StaticResource BodyLabel}"
                                LineBreakMode="TailTruncation" />
                         <Label Text="{Binding NickName}"
                                FontSize="13"
-                               TextColor="{StaticResource Secondary}"
+                               TextColor="{StaticResource AccentText}"
                                IsVisible="{Binding HasNickName}" />
                         <Label Text="{Binding StatusText}"
                                FontSize="12"
-                               FontAttributes="Bold"
+                               FontFamily="OpenSansSemibold"
                                TextColor="{Binding StatusColor}" />
                         <Label Text="{Binding IdentityLine}"
                                FontSize="12"
@@ -55,7 +57,6 @@
                     <HorizontalStackLayout Spacing="8">
                         <Button Text="Open public profile"
                                 Style="{StaticResource GoldButton}"
-                                Padding="16,10"
                                 MinimumHeightRequest="44"
                                 IsVisible="{Binding HasPublicProfile}"
                                 Command="{Binding OpenPublicProfileCommand}" />
@@ -79,14 +80,14 @@
                                FontSize="16"
                                MaxLength="120"
                                IsEnabled="{Binding CanEdit}" />
-                        <HorizontalStackLayout Spacing="10" jpl:ToggleOnTap.Enable="True">
+                        <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" jpl:ToggleOnTap.Enable="True">
                             <Switch IsToggled="{Binding IsActive}" VerticalOptions="Center" IsEnabled="{Binding CanEdit}" />
-                            <Label Text="{Binding StatusText}"
+                            <Label Grid.Column="1" Text="{Binding StatusText}"
                                    VerticalOptions="Center"
                                    Style="{StaticResource BodyLabel}"
-                                   FontAttributes="Bold"
+                                   FontFamily="OpenSansSemibold"
                                    TextColor="{Binding StatusColor}" />
-                        </HorizontalStackLayout>
+                        </Grid>
                     </VerticalStackLayout>
                 </Border>
 
@@ -152,7 +153,7 @@
                                                  VerticalOptions="Center"
                                                  HorizontalOptions="Fill">
                                 <Label Text="{Binding PhotoFileName}"
-                                       FontAttributes="Bold"
+                                       FontFamily="OpenSansSemibold"
                                        FontSize="15"
                                        Style="{StaticResource BodyLabel}"
                                        LineBreakMode="TailTruncation" />
@@ -175,6 +176,28 @@
                                     IsVisible="{Binding CanRemovePhoto}"
                                     Command="{Binding RemovePhotoCommand}" />
                         </HorizontalStackLayout>
+                        <Label Text="Or choose a cricket avatar" Style="{StaticResource SectionLabel}" />
+                        <FlexLayout Wrap="Wrap" BindableLayout.ItemsSource="{Binding Avatars}">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="svc:PlayerAvatar">
+                                    <Border WidthRequest="68"
+                                            HeightRequest="68"
+                                            Margin="0,0,10,10"
+                                            StrokeThickness="0"
+                                            StrokeShape="RoundRectangle 16"
+                                            SemanticProperties.Description="{Binding Label}">
+                                        <Border.GestureRecognizers>
+                                            <TapGestureRecognizer Command="{Binding BindingContext.PickAvatarCommand, Source={x:Reference ThisPage}, x:DataType={x:Null}}"
+                                                                  CommandParameter="{Binding .}" />
+                                        </Border.GestureRecognizers>
+                                        <Image Source="{Binding Image}"
+                                               Aspect="AspectFill"
+                                               WidthRequest="68"
+                                               HeightRequest="68" />
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </FlexLayout>
                     </VerticalStackLayout>
                 </Border>
             </VerticalStackLayout>
@@ -184,8 +207,7 @@
                     IsVisible="{Binding CanEdit}"
                     Command="{Binding SaveCommand}" />
             <ActivityIndicator IsRunning="{Binding IsBusy}"
-                               IsVisible="{Binding IsBusy}"
-                               Color="{StaticResource Secondary}" />
+                               IsVisible="{Binding IsBusy}" />
             <Label Text="{Binding ErrorMessage}"
                    TextColor="{StaticResource Danger}"
                    FontSize="12" />
@@ -195,7 +217,7 @@
     <Grid IsVisible="{Binding IsPhotoModalOpen}"
           InputTransparent="False"
           ZIndex="40">
-        <BoxView Color="#CC000000"
+        <BoxView Color="#A60A121E"
                  HorizontalOptions="Fill"
                  VerticalOptions="Fill">
             <BoxView.GestureRecognizers>

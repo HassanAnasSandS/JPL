@@ -45,12 +45,20 @@
 		<SupportedOSPlatformVersion Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'tizen'">6.5</SupportedOSPlatformVersion>
 	</PropertyGroup>
 
-	<!-- Release Android: default trim/AOT strips EF Core + SQLite reflection → instant close on open. -->
+	<!-- Release Android: trimming strips EF Core + SQLite reflection → instant close on open,
+	     so the linker stays off. .NET 9 only allows AOT when trimming is on (error XA1030),
+	     so AOT is off too; startup speed comes from the app-side work (lazy pages, cached
+	     lists, SQLite tuning) instead. -->
 	<PropertyGroup Condition="'$(TargetFramework)' == 'net9.0-android' and '$(Configuration)' == 'Release'">
 		<AndroidLinkMode>None</AndroidLinkMode>
 		<PublishTrimmed>false</PublishTrimmed>
 		<RunAOTCompilation>false</RunAOTCompilation>
 		<AndroidEnableProfiledAot>false</AndroidEnableProfiledAot>
+	</PropertyGroup>
+
+	<!-- Release Windows: precompile to native code (ReadyToRun) for faster start; no trimming. -->
+	<PropertyGroup Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'windows' and '$(Configuration)' == 'Release'">
+		<PublishReadyToRun>true</PublishReadyToRun>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -78,6 +86,22 @@
 		<EmbeddedResource Remove="JPL.Api\**" />
 		<MauiXaml Remove="JPL.Api\**" />
 		<Content Remove="JPL.Api\**" />
+	</ItemGroup>
+
+	<!-- League Admin works local-first: statistics, rankings and head-to-head are computed on the
+	     device from local SQLite with the API's own stats code (one source of truth, same results). -->
+	<PropertyGroup>
+		<DefineConstants>$(DefineConstants);JPL_CLIENT</DefineConstants>
+	</PropertyGroup>
+	<ItemGroup>
+		<Compile Include="JPL.Api\Services\StatsCalculator.cs" Link="Services\LocalStats\Server\StatsCalculator.cs" />
+		<Compile Include="JPL.Api\Services\StatsEndpoints.cs" Link="Services\LocalStats\Server\StatsEndpoints.cs" />
+		<Compile Include="JPL.Api\Services\StatsListSort.cs" Link="Services\LocalStats\Server\StatsListSort.cs" />
+		<Compile Include="JPL.Api\Services\EventAwardsCalculator.cs" Link="Services\LocalStats\Server\EventAwardsCalculator.cs" />
+		<Compile Include="JPL.Api\Services\Paging.cs" Link="Services\LocalStats\Server\Paging.cs" />
+		<Compile Include="JPL.Api\Models\MatchSquadSnapshot.cs" Link="Services\LocalStats\Server\MatchSquadSnapshot.cs" />
+		<Compile Include="JPL.Api\Contracts\PagedResult.cs" Link="Services\LocalStats\Server\PagedResult.cs" />
+		<Compile Include="JPL.Api\Contracts\Dtos.cs" Link="Services\LocalStats\Server\Dtos.cs" />
 	</ItemGroup>
 
 	<ItemGroup>

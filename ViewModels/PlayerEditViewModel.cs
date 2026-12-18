@@ -34,10 +34,11 @@ public partial class PlayerEditViewModel : ObservableObject
     [ObservableProperty] private bool isActive = true;
     [ObservableProperty] private ImageSource? photoPreview;
     [ObservableProperty] private string initials = "?";
-    [ObservableProperty] private string photoFileName = "No file selected";
-    [ObservableProperty] private string photoHint = "Optional · JPEG, PNG or WebP · one photo";
+    [ObservableProperty] private string photoFileName = "No photo yet";
+    [ObservableProperty] private string photoHint = "Choose a photo, or tap an avatar below";
     [ObservableProperty] private bool hasPhoto;
     [ObservableProperty] private bool isPhotoModalOpen;
+    [ObservableProperty] private IReadOnlyList<PlayerAvatar> avatars = [];
 
     private Guid? _existingId;
     private byte[]? _pendingJpeg;
@@ -130,6 +131,7 @@ public partial class PlayerEditViewModel : ObservableObject
 
     public async Task InitializeAsync()
     {
+        Avatars = await PlayerAvatars.AllAsync().ConfigureAwait(true);
         CanWrite = _auth.CanWrite;
         IsViewMode = string.Equals(Mode, "view", StringComparison.OrdinalIgnoreCase);
         CanEdit = CanWrite && !IsViewMode;
@@ -227,6 +229,22 @@ public partial class PlayerEditViewModel : ObservableObject
         {
             ErrorMessage = ex.Message;
         }
+    }
+
+    /// <summary>An avatar is saved as the photo, so it also shows on the public pages and in live scores.</summary>
+    [RelayCommand]
+    private void PickAvatar(PlayerAvatar? avatar)
+    {
+        if (!CanEdit || avatar is null)
+            return;
+
+        _pendingJpeg = avatar.Jpeg;
+        _removePhoto = false;
+        PhotoPreview = avatar.Image;
+        HasPhoto = true;
+        PhotoFileName = $"{avatar.Label} avatar";
+        PhotoHint = "Save to use this avatar";
+        ErrorMessage = null;
     }
 
     [RelayCommand]
@@ -348,10 +366,18 @@ public partial class PlayerEditViewModel : ObservableObject
     {
         PhotoPreview = null;
         HasPhoto = false;
-        PhotoFileName = "No file selected";
-        PhotoHint = "Optional · JPEG, PNG or WebP · one photo";
+        PhotoFileName = "No photo yet";
+        PhotoHint = "Choose a photo, or tap an avatar below";
         Initials = PlayerPhotos.Initials(FullName);
         OnPropertyChanged(nameof(PhotoActionLabel));
         OnPropertyChanged(nameof(CanRemovePhoto));
+        _ = ShowDefaultAvatarAsync();
+    }
+
+    private async Task ShowDefaultAvatarAsync()
+    {
+        var avatar = await PlayerAvatars.DefaultAsync(PlayingRole, BowlingStyle, _existingId ?? Guid.Empty).ConfigureAwait(true);
+        if (!HasPhoto)
+            PhotoPreview = avatar;
     }
 }

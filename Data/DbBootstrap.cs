@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using JPL.Domain;
@@ -7,7 +8,7 @@ namespace JPL.Data;
 public static class DbBootstrap
 {
     /// <summary>Bump when EnsureLegacyTables gains new columns/migrations.</summary>
-    private const int SchemaVersion = 42;
+    private const int SchemaVersion = 43;
     private const string SchemaVersionKey = "jpl.sqlite.schemaVersion";
     private static readonly string[] LeagueScopedTables =
     [
@@ -122,8 +123,85 @@ public static class DbBootstrap
     /// SyncOutbox / deferred-pull columns required by the current EF model.
     /// Safe to call on every startup; skips ALTER when the column already exists.
     /// </summary>
-    public static Task EnsureSyncSchemaAsync(JplDbContext db, CancellationToken ct = default)
-        => EnsureSyncSchemaCoreAsync(db, ct);
+    public static async Task EnsureSyncSchemaAsync(JplDbContext db, CancellationToken ct = default)
+    {
+        // Player/Team saves and most Sync steps call this. The repair work only needs to run
+        // once per database file per app process — running it every time rescanned the whole
+        // database (every TEXT column of every table) on each save, which made the app crawl.
+        var key = SchemaCacheKey(db);
+        if (SyncSchemaReady.ContainsKey(key))
+            return;
+
+        var gate = SyncSchemaGates.GetOrAdd(key, _ => new SemaphoreSlim(1, 1));
+        await gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (SyncSchemaReady.ContainsKey(key))
+                return;
+            await EnsureSyncSchemaCoreAsync(db, ct).ConfigureAwait(false);
+            SyncSchemaReady[key] = true;
+        }
+        finally
+        {
+            gate.Release();
+        }
+    }
+
+    private static readonly ConcurrentDictionary<string, bool> SyncSchemaReady = new(StringComparer.Ordinal);
+    private static readonly ConcurrentDictionary<string, SemaphoreSlim> SyncSchemaGates = new(StringComparer.Ordinal);
+
+    private static string SchemaCacheKey(JplDbContext db)
+    {
+        try
+        {
+            var source = db.Database.GetDbConnection().DataSource;
+            if (!string.IsNullOrEmpty(source))
+                return source;
+        }
+        catch
+        {
+            /* fall back to the connection string */
+        }
+
+        return db.Database.GetConnectionString() ?? string.Empty;
+    }
+
+    /// <summary>One-time legacy repairs are recorded inside each database file, per schema version.</summary>
+    private static async Task<bool> IsMaintenanceDoneAsync(JplDbContext db, string key, CancellationToken ct)
+    {
+        await db.Database.ExecuteSqlRawAsync("""
+            CREATE TABLE IF NOT EXISTS "_JplMaintenance" (
+                "Key" TEXT NOT NULL CONSTRAINT "PK__JplMaintenance" PRIMARY KEY,
+                "DoneAtUtc" TEXT NULL
+            );
+            """, ct).ConfigureAwait(false);
+
+        var connection = db.Database.GetDbConnection();
+        var closeWhenDone = connection.State != System.Data.ConnectionState.Open;
+        if (closeWhenDone)
+            await connection.OpenAsync(ct).ConfigureAwait(false);
+        try
+        {
+            await using var cmd = connection.CreateCommand();
+            cmd.CommandText = """SELECT COUNT(*) FROM "_JplMaintenance" WHERE "Key" = $key;""";
+            var p = cmd.CreateParameter();
+            p.ParameterName = "$key";
+            p.Value = key;
+            cmd.Parameters.Add(p);
+            var count = await cmd.ExecuteScalarAsync(ct).ConfigureAwait(false);
+            return Convert.ToInt64(count ?? 0L, System.Globalization.CultureInfo.InvariantCulture) > 0;
+        }
+        finally
+        {
+            if (closeWhenDone)
+                await connection.CloseAsync().ConfigureAwait(false);
+        }
+    }
+
+    private static Task MarkMaintenanceDoneAsync(JplDbContext db, string key, CancellationToken ct)
+        => db.Database.ExecuteSqlRawAsync(
+            """INSERT OR REPLACE INTO "_JplMaintenance" ("Key", "DoneAtUtc") VALUES ({0}, {1});""",
+            new object[] { key, DateTime.UtcNow.ToString("O") }, ct);
 
     private static async Task EnsureSyncSchemaCoreAsync(JplDbContext db, CancellationToken ct)
     {
@@ -166,9 +244,19 @@ public static class DbBootstrap
 
         // SQLite Guid TEXT compares case-sensitively. Legacy rows with uppercase hex
         // break EF lookups (lowercase params) → duplicate PK inserts on cache/sync.
-        await NormalizeGuidTextColumnsAsync(db, ct).ConfigureAwait(false);
+        // New rows are always lowercase (LowercaseGuidConverter), so this full-database pass
+        // runs once per file per schema version. Sync still runs its own pass before pulling.
+        var guidKey = $"guid-lowercase-v{SchemaVersion}";
+        if (!await IsMaintenanceDoneAsync(db, guidKey, ct).ConfigureAwait(false))
+        {
+            await NormalizeGuidTextColumnsAsync(db, ct).ConfigureAwait(false);
+            await MarkMaintenanceDoneAsync(db, guidKey, ct).ConfigureAwait(false);
+        }
         await DeduplicateSyncCursorsAsync(db, ct).ConfigureAwait(false);
-        await RemapSentinelLeagueRowsAsync(db, ct).ConfigureAwait(false);
+        var sentinelKey = $"sentinel-league-remap-v{SchemaVersion}";
+        if (!await IsMaintenanceDoneAsync(db, sentinelKey, ct).ConfigureAwait(false)
+            && await RemapSentinelLeagueRowsAsync(db, ct).ConfigureAwait(false))
+            await MarkMaintenanceDoneAsync(db, sentinelKey, ct).ConfigureAwait(false);
         await DropLegacyVenueBookingVenueNameAsync(db, ct).ConfigureAwait(false);
         await EnsureLocalSyncCursorsAsync(db, ct).ConfigureAwait(false);
         await EnsureSyncLogTableAsync(db, ct).ConfigureAwait(false);
@@ -387,13 +475,14 @@ public static class DbBootstrap
     /// Rows stamped with legacy <see cref="LeagueIds.Jpl"/> (b1000001…) are invisible under a
     /// real home-league filter — remap onto the selected league from Preferences.
     /// </summary>
-    private static async Task RemapSentinelLeagueRowsAsync(JplDbContext db, CancellationToken ct)
+    /// <returns>True when the remap ran (a home league was known).</returns>
+    private static async Task<bool> RemapSentinelLeagueRowsAsync(JplDbContext db, CancellationToken ct)
     {
         var homeText = Preferences.Default.Get("cric360.league.currentId", string.Empty);
         if (!Guid.TryParse(homeText, out var home) || home == Guid.Empty || home == LeagueIds.Jpl)
             homeText = Preferences.Default.Get("jpl.session.leagueId", string.Empty);
         if (!Guid.TryParse(homeText, out home) || home == Guid.Empty || home == LeagueIds.Jpl)
-            return;
+            return false;
 
         var homeId = home.ToString("D");
         var legacy = LeagueIds.Jpl.ToString("D");
@@ -417,6 +506,8 @@ public static class DbBootstrap
                 /* table may not exist yet */
             }
         }
+
+        return true;
     }
 
     /// <summary>
@@ -1508,6 +1599,12 @@ public static class DbBootstrap
             .ConfigureAwait(false);
         await EnsureColumnAsync(db, "NetSessions", "PlayerRosterJson",
             """ALTER TABLE "NetSessions" ADD COLUMN "PlayerRosterJson" TEXT NULL;""", ct)
+            .ConfigureAwait(false);
+        await EnsureColumnAsync(db, "NetSessions", "StartedByUserId",
+            """ALTER TABLE "NetSessions" ADD COLUMN "StartedByUserId" TEXT NULL;""", ct)
+            .ConfigureAwait(false);
+        await EnsureColumnAsync(db, "NetSessions", "StartedOnDeviceId",
+            """ALTER TABLE "NetSessions" ADD COLUMN "StartedOnDeviceId" TEXT NULL;""", ct)
             .ConfigureAwait(false);
 
         await db.Database.ExecuteSqlRawAsync(

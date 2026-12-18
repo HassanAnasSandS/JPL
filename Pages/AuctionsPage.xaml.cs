@@ -6,6 +6,7 @@ namespace JPL.Pages;
 public partial class AuctionsPage : ContentPage
 {
     private readonly AuctionsViewModel _vm;
+    private readonly RefreshGate _refresh = new(liveModule: true);
     private double _lastWidth;
 
     public AuctionsPage(AuctionsViewModel vm)
@@ -18,7 +19,7 @@ public partial class AuctionsPage : ContentPage
     {
         base.OnAppearing();
         _vm.RefreshAuthState();
-        PageSafe.Run(() => _vm.LoadCommand.ExecuteAsync(null));
+        PageSafe.Run(() => _refresh.RunIfStaleAsync(() => _vm.LoadCommand.ExecuteAsync(null), () => string.IsNullOrEmpty(_vm.ErrorMessage)));
     }
 
     protected override void OnSizeAllocated(double width, double height)
@@ -59,6 +60,13 @@ public partial class AuctionsPage : ContentPage
         if (!_vm.CanWrite) return;
         if (sender is Button { CommandParameter: AuctionListItem item })
             PageSafe.Run(() => _vm.EditCommand.ExecuteAsync(item));
+    }
+
+    void OnCompleteClicked(object? sender, EventArgs e)
+    {
+        if (!_vm.CanWrite) return;
+        if (sender is Button { CommandParameter: AuctionListItem item })
+            PageSafe.Run(() => _vm.CompleteCommand.ExecuteAsync(item));
     }
 
     void OnDeleteClicked(object? sender, EventArgs e)

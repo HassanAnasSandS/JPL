@@ -10,233 +10,175 @@
              x:DataType="vm:MatchesViewModel"
              Title="Matches"
              HideSoftInputOnTapped="True">
-
-    <Grid RowDefinitions="Auto,Auto,Auto,*,Auto" Padding="14" RowSpacing="10">
-        <Grid ColumnDefinitions="*,Auto">
-            <VerticalStackLayout VerticalOptions="Center">
-                <Label Text="Fixtures"
-                       FontSize="22"
-                       FontAttributes="Bold"
-                       TextColor="{StaticResource Primary}" />
-
-
-            </VerticalStackLayout>
-            <Button Grid.Column="1"
+    <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="{OnIdiom Phone=12, Default=20}" RowSpacing="12">
+        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+            <SearchBar Placeholder="Search team or title" Text="{Binding TeamFilter}" VerticalOptions="Center" />
+            <ctrl:FilterDrawer Grid.Column="1"
+                               HasActiveFilters="{Binding HasActiveFilters}"
+                               ClearCommand="{Binding ClearFiltersCommand}">
+                <VerticalStackLayout Spacing="8">
+                    <Label Text="Captain" Style="{StaticResource SectionLabel}" />
+                    <SearchBar Placeholder="Captain name" Text="{Binding CaptainFilter}" />
+                    <Label Text="Date" Style="{StaticResource SectionLabel}" />
+                    <HorizontalStackLayout Spacing="4" jpl:ToggleOnTap.Enable="True">
+                        <CheckBox IsChecked="{Binding FilterByDate}" VerticalOptions="Center" />
+                        <Label Text="Only one date" VerticalOptions="Center" Style="{StaticResource BodyLabel}" />
+                    </HorizontalStackLayout>
+                    <DatePicker Date="{Binding FilterDate}" IsEnabled="{Binding FilterByDate}" />
+                </VerticalStackLayout>
+            </ctrl:FilterDrawer>
+            <Button Grid.Column="2"
                     Text="{Binding AddButtonText}"
                     Style="{StaticResource GoldButton}"
-                    Padding="16,10"
+                    HeightRequest="48"
+                    VerticalOptions="Center"
                     IsVisible="{Binding CanWrite}"
                     Clicked="OnAddClicked" />
         </Grid>
-
-        <ctrl:FilterDrawer Grid.Row="1"
-                           HasActiveFilters="{Binding HasActiveFilters}"
-                           ClearCommand="{Binding ClearFiltersCommand}">
-            <VerticalStackLayout Spacing="8">
-                <SearchBar Placeholder="Filter by team / title"
-                           Text="{Binding TeamFilter}"
-                           CancelButtonColor="{StaticResource Primary}" />
-                <SearchBar Placeholder="Filter by captain"
-                           Text="{Binding CaptainFilter}"
-                           CancelButtonColor="{StaticResource Primary}" />
-                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8">
-                    <HorizontalStackLayout Spacing="6" VerticalOptions="Center" jpl:ToggleOnTap.Enable="True">
-                        <CheckBox IsChecked="{Binding FilterByDate}" VerticalOptions="Center" />
-                        <Label Text="By date"
-                               VerticalOptions="Center"
-                               Style="{StaticResource BodyLabel}" />
-                    </HorizontalStackLayout>
-                    <DatePicker Grid.Column="1"
-                                Date="{Binding FilterDate}"
-                                IsEnabled="{Binding FilterByDate}"
-                                VerticalOptions="Center" />
-                </Grid>
-            </VerticalStackLayout>
-        </ctrl:FilterDrawer>
-
-        <Border Grid.Row="2"
+        <Border Grid.Row="1"
                 IsVisible="{Binding HasActiveMatch}"
                 StrokeThickness="0"
-                BackgroundColor="#C62828"
-                Padding="12,10"
-                StrokeShape="RoundRectangle 10">
+                BackgroundColor="{StaticResource DangerSoft}"
+                Padding="14,12"
+                StrokeShape="RoundRectangle 12">
             <Label Text="{Binding ActiveMatchHint}"
-                   FontSize="12"
-                   TextColor="White" />
+                   FontFamily="OpenSansSemibold"
+                   FontSize="13"
+                   TextColor="{StaticResource Danger}" />
         </Border>
-
-        <RefreshView Grid.Row="3"
-                     VerticalOptions="Fill"
-                     IsRefreshing="{Binding IsBusy, Mode=OneWay}"
-                     Command="{Binding LoadCommand}">
+        <ctrl:PullRefreshView Grid.Row="2" VerticalOptions="Fill" Busy="{Binding IsBusy}" LoadCommand="{Binding LoadCommand}">
             <CollectionView ItemsSource="{Binding Items}"
                             SelectionMode="None"
                             VerticalOptions="Fill"
                             RemainingItemsThreshold="1"
                             RemainingItemsThresholdReachedCommand="{Binding LoadMoreCommand}">
                 <CollectionView.EmptyView>
-                    <VerticalStackLayout Padding="32" Spacing="8" VerticalOptions="Center">
-                        <Label Text="No matches found"
-                               FontSize="16"
-                               FontAttributes="Bold"
-                               HorizontalOptions="Center"
-                               TextColor="{StaticResource TextPrimary}" />
-
-                    </VerticalStackLayout>
+                    <ctrl:EmptyState Glyph="matches" Title="No matches found" Hint="Start a match, or clear the filters." />
                 </CollectionView.EmptyView>
                 <CollectionView.ItemsLayout>
-                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="12" />
+                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="10" />
                 </CollectionView.ItemsLayout>
                 <CollectionView.ItemTemplate>
                     <DataTemplate x:DataType="svc:MatchListItem">
-                        <Border Style="{StaticResource CardBorder}" Padding="16">
-                            <Grid RowDefinitions="Auto,Auto,Auto,Auto"
-                                  ColumnDefinitions="*,Auto"
-                                  RowSpacing="10"
-                                  ColumnSpacing="10">
-
-                                <Label Text="{Binding Title}"
-                                       FontAttributes="Bold"
-                                       FontSize="17"
-                                       LineBreakMode="TailTruncation"
-                                       Style="{StaticResource BodyLabel}" />
-                                <VerticalStackLayout Grid.Column="1"
-                                                     Spacing="4"
-                                                     VerticalOptions="Center"
-                                                     HorizontalOptions="End">
-                                    <Border Padding="10,4"
-                                            StrokeThickness="0"
-                                            BackgroundColor="{AppThemeBinding Light={StaticResource Primary}, Dark={StaticResource Primary}}"
-                                            StrokeShape="RoundRectangle 12"
-                                            HorizontalOptions="End">
-                                        <Label Text="{Binding StatusText}"
-                                               FontSize="11"
-                                               FontAttributes="Bold"
-                                               TextColor="{StaticResource Secondary}" />
-                                    </Border>
-                                    <Border Padding="8,3"
-                                            StrokeThickness="0"
-                                            BackgroundColor="#C62828"
-                                            StrokeShape="RoundRectangle 8"
-                                            HorizontalOptions="End"
+                        <Border Style="{StaticResource CardBorder}">
+                            <VerticalStackLayout Spacing="12">
+                                <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                                    <VerticalStackLayout Spacing="2">
+                                        <Label Text="{Binding Title}" Style="{StaticResource CardTitle}" />
+                                        <Label Text="{Binding MetaLine}" Style="{StaticResource MutedLabel}" />
+                                    </VerticalStackLayout>
+                                    <Border Grid.Column="1"
+                                            Style="{StaticResource LiveBadge}"
+                                            VerticalOptions="Start"
                                             IsVisible="{Binding HasLiveStream}">
-                                        <Label Text="STREAM"
-                                               FontSize="9"
-                                               FontAttributes="Bold"
-                                               TextColor="White" />
+                                        <Label Text="Stream" Style="{StaticResource BadgeLabel}" TextColor="White" />
                                     </Border>
-                                </VerticalStackLayout>
-
-                                <Border Grid.Row="1"
-                                        Grid.ColumnSpan="2"
-                                        StrokeThickness="0"
-                                        BackgroundColor="{StaticResource SurfaceMuted}"
-                                        Padding="12"
+                                    <Border Grid.Column="2" VerticalOptions="Start" Style="{StaticResource AccentBadge}">
+                                        <Label Text="{Binding StatusText}"
+                                               Style="{StaticResource BadgeLabel}"
+                                               TextColor="{StaticResource AccentText}" />
+                                    </Border>
+                                </Grid>
+                                <Border StrokeThickness="0"
+                                        BackgroundColor="{StaticResource RowAlt}"
+                                        Padding="14,10"
                                         StrokeShape="RoundRectangle 12">
                                     <Border.GestureRecognizers>
-                                        <TapGestureRecognizer
-                                            Command="{Binding BindingContext.OpenCommand, Source={x:Reference ThisPage}, x:DataType={x:Null}}"
-                                            CommandParameter="{Binding .}" />
+                                        <TapGestureRecognizer Command="{Binding BindingContext.OpenCommand, Source={x:Reference ThisPage}, x:DataType={x:Null}}"
+                                                              CommandParameter="{Binding .}" />
                                     </Border.GestureRecognizers>
-                                    <Grid ColumnDefinitions="*,Auto,*" ColumnSpacing="8">
-                                        <VerticalStackLayout Spacing="2" HorizontalOptions="Start">
-                                            <Label Text="{Binding TeamAName}"
-                                                   FontSize="12"
-                                                   FontAttributes="Bold"
-                                                   LineBreakMode="TailTruncation"
-                                                   TextColor="{StaticResource TextPrimary}" />
-                                            <Label Text="{Binding TeamAScore}"
-                                                   FontSize="26"
-                                                   FontAttributes="Bold"
-                                                   TextColor="{StaticResource Primary}" />
-                                            <Label Text="WINNER"
-                                                   FontSize="10"
-                                                   FontAttributes="Bold"
-                                                   TextColor="{StaticResource Success}"
-                                                   IsVisible="{Binding TeamAWon}" />
-                                        </VerticalStackLayout>
-
-                                        <Label Grid.Column="1"
-                                               Text="VS"
-                                               FontSize="12"
-                                               FontAttributes="Bold"
-                                               VerticalOptions="Center"
-                                               TextColor="{StaticResource Secondary}" />
-
-                                        <VerticalStackLayout Grid.Column="2"
-                                                             Spacing="2"
-                                                             HorizontalOptions="End">
-                                            <Label Text="{Binding TeamBName}"
-                                                   FontSize="12"
-                                                   FontAttributes="Bold"
-                                                   HorizontalTextAlignment="End"
-                                                   LineBreakMode="TailTruncation"
-                                                   TextColor="{StaticResource TextPrimary}" />
-                                            <Label Text="{Binding TeamBScore}"
-                                                   FontSize="26"
-                                                   FontAttributes="Bold"
-                                                   HorizontalTextAlignment="End"
-                                                   TextColor="{StaticResource Primary}" />
-                                            <Label Text="WINNER"
-                                                   FontSize="10"
-                                                   FontAttributes="Bold"
-                                                   HorizontalTextAlignment="End"
-                                                   TextColor="{StaticResource Success}"
-                                                   IsVisible="{Binding TeamBWon}" />
-                                        </VerticalStackLayout>
+                                    <Grid RowDefinitions="34,34" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="10">
+                                        <Label Grid.Row="0"
+                                               Text="{Binding TeamAName}"
+                                               FontFamily="OpenSansSemibold"
+                                               FontSize="15"
+                                               LineBreakMode="TailTruncation"
+                                               VerticalOptions="Center" />
+                                        <Border Grid.Row="0"
+                                                Grid.Column="1"
+                                                Style="{StaticResource Badge}"
+                                                BackgroundColor="{StaticResource SuccessSoft}"
+                                                IsVisible="{Binding TeamAWon}">
+                                            <Label Text="Won"
+                                                   Style="{StaticResource BadgeLabel}"
+                                                   TextColor="{StaticResource Success}" />
+                                        </Border>
+                                        <Label Grid.Row="0"
+                                               Grid.Column="2"
+                                               Text="{Binding TeamAScore}"
+                                               FontFamily="OpenSansSemibold"
+                                               FontSize="20"
+                                               HorizontalTextAlignment="End"
+                                               VerticalOptions="Center">
+                                            <Label.Triggers>
+                                                <DataTrigger TargetType="Label" Binding="{Binding TeamAWon}" Value="True">
+                                                    <Setter Property="TextColor" Value="{StaticResource Success}" />
+                                                </DataTrigger>
+                                            </Label.Triggers>
+                                        </Label>
+                                        <Label Grid.Row="1"
+                                               Text="{Binding TeamBName}"
+                                               FontFamily="OpenSansSemibold"
+                                               FontSize="15"
+                                               LineBreakMode="TailTruncation"
+                                               VerticalOptions="Center" />
+                                        <Border Grid.Row="1"
+                                                Grid.Column="1"
+                                                Style="{StaticResource Badge}"
+                                                BackgroundColor="{StaticResource SuccessSoft}"
+                                                IsVisible="{Binding TeamBWon}">
+                                            <Label Text="Won"
+                                                   Style="{StaticResource BadgeLabel}"
+                                                   TextColor="{StaticResource Success}" />
+                                        </Border>
+                                        <Label Grid.Row="1"
+                                               Grid.Column="2"
+                                               Text="{Binding TeamBScore}"
+                                               FontFamily="OpenSansSemibold"
+                                               FontSize="20"
+                                               HorizontalTextAlignment="End"
+                                               VerticalOptions="Center">
+                                            <Label.Triggers>
+                                                <DataTrigger TargetType="Label" Binding="{Binding TeamBWon}" Value="True">
+                                                    <Setter Property="TextColor" Value="{StaticResource Success}" />
+                                                </DataTrigger>
+                                            </Label.Triggers>
+                                        </Label>
                                     </Grid>
                                 </Border>
-
-                                <VerticalStackLayout Grid.Row="2"
-                                                     Grid.ColumnSpan="2"
-                                                     Spacing="2">
-                                    <Label Text="{Binding ResultText}"
-                                           FontSize="13"
-                                           FontAttributes="Bold"
-                                           TextColor="{StaticResource Success}" />
-                                    <Label Text="{Binding PlayerOfTheMatchLine}"
-                                           FontSize="12"
-                                           FontAttributes="Bold"
-                                           TextColor="{StaticResource Secondary}"
-                                           IsVisible="{Binding HasPlayerOfTheMatch}" />
-                                    <Label Text="{Binding MetaLine}"
-                                           Style="{StaticResource MutedLabel}" />
-                                </VerticalStackLayout>
-
-                                <Grid Grid.Row="3"
-                                      Grid.ColumnSpan="2"
-                                      ColumnDefinitions="*,Auto,Auto"
-                                      ColumnSpacing="8">
-                                    <Button Text="{Binding ActionLabel}"
-                                            Style="{StaticResource GoldButton}"
-                                            HorizontalOptions="Fill"
-                                            Clicked="OnScoreClicked"
-                                            CommandParameter="{Binding .}" />
-                                    <Button Grid.Column="1"
-                                            Text="Sync"
-                                            Style="{StaticResource GoldButton}"
-                                            Padding="14,8"
-                                            IsVisible="{Binding NeedsSync}"
-                                            Clicked="OnSyncClicked"
-                                            CommandParameter="{Binding .}" />
-                                    <Button Grid.Column="2"
-                                            Text="Del"
-                                            Style="{StaticResource DangerButton}"
-                                            Padding="14,8"
-                                            IsVisible="{Binding CanDelete}"
-                                            Clicked="OnDeleteClicked"
-                                            CommandParameter="{Binding .}" />
+                                <Grid ColumnDefinitions="*,Auto" RowDefinitions="Auto,Auto" RowSpacing="10" ColumnSpacing="12">
+                                    <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                                        <Label Text="{Binding ResultText}"
+                                               Style="{StaticResource ValueLabel}"
+                                               TextColor="{StaticResource Success}" />
+                                        <Label Text="{Binding PlayerOfTheMatchLine}"
+                                               Style="{StaticResource MutedLabel}"
+                                               TextColor="{StaticResource AccentText}"
+                                               IsVisible="{Binding HasPlayerOfTheMatch}" />
+                                    </VerticalStackLayout>
+                                    <HorizontalStackLayout Grid.Row="{OnIdiom Phone=1, Default=0}"
+                                                           Grid.Column="{OnIdiom Phone=0, Default=1}"
+                                                           Grid.ColumnSpan="{OnIdiom Phone=2, Default=1}"
+                                                           Spacing="8">
+                                        <Button Text="{Binding ActionLabel}"
+                                                Style="{StaticResource ActionButton}"
+                                                VerticalOptions="Center"
+                                                Clicked="OnScoreClicked"
+                                                CommandParameter="{Binding .}" />
+                                        <Button Text="Delete"
+                                                Style="{StaticResource DangerSoftButton}"
+                                                VerticalOptions="Center"
+                                                IsVisible="{Binding CanDelete}"
+                                                Clicked="OnDeleteClicked"
+                                                CommandParameter="{Binding .}" />
+                                    </HorizontalStackLayout>
                                 </Grid>
-                            </Grid>
+                            </VerticalStackLayout>
                         </Border>
                     </DataTemplate>
                 </CollectionView.ItemTemplate>
             </CollectionView>
-        </RefreshView>
-
-        <Label Grid.Row="4"
-               Text="{Binding ErrorMessage}"
-               TextColor="{StaticResource Danger}"
-               FontSize="12" />
+        </ctrl:PullRefreshView>
+        <Label Grid.Row="3" Text="{Binding ErrorMessage}" Style="{StaticResource ErrorLabel}" />
     </Grid>
 </ContentPage>

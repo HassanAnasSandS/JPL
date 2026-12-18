@@ -1,9 +1,12 @@
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
-using JPL.Domain;
+using JPL.Controls;
 using JPL.Services;
 
 namespace JPL.ViewModels;
+
+/// <summary>A named value with a bar under it (phase or partnership).</summary>
+public sealed record AnalyticsBarRow(string Name, string Detail, string Value, double Ratio, Color Color);
 
 [QueryProperty(nameof(MatchId), "id")]
 public partial class MatchAnalyticsViewModel : ObservableObject
@@ -29,54 +32,92 @@ public partial class MatchAnalyticsViewModel : ObservableObject
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private string? errorMessage;
     [ObservableProperty] private MatchAnalyticsReport? report;
-    [ObservableProperty] private InningsAnalytics? selectedInnings;
-    [ObservableProperty] private string inningsChip = "All";
+    [ObservableProperty] private int inningsIndex;
+
+    private InningsAnalytics? Selected
+        => Report is { Innings.Count: > 0 } r ? r.Innings[Math.Clamp(InningsIndex, 0, r.Innings.Count - 1)] : null;
 
     public IReadOnlyList<ChartSeriesData> WormSeries => Report?.WormSeries ?? [];
     public IReadOnlyList<ChartSeriesData> RunRateSeries => Report?.RunRateSeries ?? [];
-    public IReadOnlyList<BarPoint> Manhattan => SelectedInnings?.Manhattan ?? Report?.Innings.FirstOrDefault()?.Manhattan ?? [];
-    public IReadOnlyList<BarPoint> Momentum => SelectedInnings?.Momentum ?? Report?.Innings.FirstOrDefault()?.Momentum ?? [];
-    public IReadOnlyList<PhaseRow> Phases => SelectedInnings?.Phases ?? [];
-    public IReadOnlyList<PartnershipRow> Partnerships => SelectedInnings?.Partnerships ?? [];
     public IReadOnlyList<string> Insights => Report?.Insights ?? [];
-    public IReadOnlyList<InningsAnalytics> InningsList => Report?.Innings ?? [];
+    public IReadOnlyList<string> InningsLabels => InningsNames.From(Report?.Innings.Select(i => i.TeamName) ?? []);
+    public bool HasInningsTabs => Report is { Innings.Count: > 1 };
+
+    public IReadOnlyList<BarPoint> Manhattan => Selected?.Manhattan ?? [];
+    public IReadOnlyList<BarPoint> Momentum => Selected?.Momentum ?? [];
+    public Color InningsColor => ChartColors.ForInnings(InningsIndex);
+    public string TileScore => Selected is { } i ? $"{i.Runs}/{i.Wickets}" : "-";
+    public string TileRunRate => Selected?.RunRate ?? "-";
+    public string TileFours => $"{Selected?.Fours ?? 0}";
+    public string TileSixes => $"{Selected?.Sixes ?? 0}";
+    public string TileDots => $"{Selected?.Dots ?? 0}";
+
+    public IReadOnlyList<AnalyticsBarRow> Phases
+    {
+        get
+        {
+            // Short matches have no middle overs: a phase without a ball says nothing.
+            var rows = Selected?.Phases.Where(p => p.Balls > 0).ToList() ?? [];
+            static double Rate(PhaseRow p) => p.Runs * 6.0 / p.Balls;
+            var max = rows.Count == 0 ? 1 : Math.Max(1, rows.Max(Rate));
+            return rows.Select(p => new AnalyticsBarRow(
+                $"{p.Name} ({p.Overs})", $"{p.Runs}/{p.Wickets}", $"{Rate(p):0.00}", Rate(p) / max, InningsColor)).ToList();
+        }
+    }
+
+    public IReadOnlyList<AnalyticsBarRow> Partnerships
+    {
+        get
+        {
+            var rows = Selected?.Partnerships ?? [];
+            var max = rows.Count == 0 ? 1 : Math.Max(1, rows.Max(p => p.Runs));
+            return rows.Select(p => new AnalyticsBarRow(
+                p.Pair, $"{p.Balls} balls", $"{p.Runs}", (double)p.Runs / max, InningsColor)).ToList();
+        }
+    }
+
+    public bool HasPartnerships => Selected?.Partnerships.Count > 0;
     public bool HasReport => Report is not null;
-    public bool HasChase => Report?.IsChase == true && !string.IsNullOrWhiteSpace(Report.ChaseText);
+    public bool HasChase => Report?.IsChase == true && !string.IsNullOrWhiteSpace(ChaseText);
     public bool HasResultText => !string.IsNullOrWhiteSpace(ResultText);
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
-    public string InningsSummary => SelectedInnings is null
-        ? ""
-        : $"{SelectedInnings.TeamName} {SelectedInnings.Runs}/{SelectedInnings.Wickets}  RR {SelectedInnings.RunRate}  4s {SelectedInnings.Fours}  6s {SelectedInnings.Sixes}  dots {SelectedInnings.Dots}";
 
     public MatchAnalyticsViewModel(IMatchService matches) => _matches = matches;
 
     partial void OnResultTextChanged(string value) => OnPropertyChanged(nameof(HasResultText));
+    partial void OnChaseTextChanged(string value) => OnPropertyChanged(nameof(HasChase));
     partial void OnErrorMessageChanged(string? value) => OnPropertyChanged(nameof(HasError));
 
     partial void OnReportChanged(MatchAnalyticsReport? value)
     {
-        SelectedInnings = value?.Innings.FirstOrDefault();
-        InningsChip = SelectedInnings is null ? "All" : $"Inns {SelectedInnings.Number}";
-        NotifyCharts();
-    }
-
-    partial void OnSelectedInningsChanged(InningsAnalytics? value) => NotifyCharts();
-
-    private void NotifyCharts()
-    {
+        // Pull to refresh keeps the innings being read.
+        if (InningsIndex >= (value?.Innings.Count ?? 0))
+            InningsIndex = 0;
         OnPropertyChanged(nameof(WormSeries));
         OnPropertyChanged(nameof(RunRateSeries));
+        OnPropertyChanged(nameof(Insights));
+        OnPropertyChanged(nameof(InningsLabels));
+        OnPropertyChanged(nameof(HasInningsTabs));
+        OnPropertyChanged(nameof(HasReport));
+        OnPropertyChanged(nameof(HasChase));
+        NotifyInnings();
+    }
+
+    partial void OnInningsIndexChanged(int value) => NotifyInnings();
+
+    private void NotifyInnings()
+    {
+        OnPropertyChanged(nameof(InningsColor));
         OnPropertyChanged(nameof(Manhattan));
         OnPropertyChanged(nameof(Momentum));
         OnPropertyChanged(nameof(Phases));
         OnPropertyChanged(nameof(Partnerships));
-        OnPropertyChanged(nameof(Insights));
-        OnPropertyChanged(nameof(InningsList));
-        OnPropertyChanged(nameof(HasReport));
-        OnPropertyChanged(nameof(HasChase));
-        OnPropertyChanged(nameof(HasResultText));
-        OnPropertyChanged(nameof(HasError));
-        OnPropertyChanged(nameof(InningsSummary));
+        OnPropertyChanged(nameof(HasPartnerships));
+        OnPropertyChanged(nameof(TileScore));
+        OnPropertyChanged(nameof(TileRunRate));
+        OnPropertyChanged(nameof(TileFours));
+        OnPropertyChanged(nameof(TileSixes));
+        OnPropertyChanged(nameof(TileDots));
     }
 
     [RelayCommand]
@@ -118,14 +159,5 @@ public partial class MatchAnalyticsViewModel : ObservableObject
         await Shell.Current
             .GoToAsync($"{nameof(Pages.MatchScorecardPage)}?id={id:D}")
             .ConfigureAwait(true);
-    }
-
-    [RelayCommand]
-    private void SelectInnings(InningsAnalytics? inn)
-    {
-        if (inn is null)
-            return;
-        SelectedInnings = inn;
-        InningsChip = $"Inns {inn.Number}";
     }
 }

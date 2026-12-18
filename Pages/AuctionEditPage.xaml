@@ -16,8 +16,8 @@
             <Setter Property="FontSize" Value="{OnIdiom Phone=12, Default=13}" />
             <Setter Property="CornerRadius" Value="14" />
             <Setter Property="MinimumHeightRequest" Value="{OnIdiom Phone=32, Default=36}" />
-            <Setter Property="BackgroundColor" Value="#E8EEF5" />
-            <Setter Property="TextColor" Value="{StaticResource Primary}" />
+            <Setter Property="BackgroundColor" Value="{StaticResource SurfaceMuted}" />
+            <Setter Property="TextColor" Value="{StaticResource TextPrimary}" />
             <Setter Property="Padding">
                 <Setter.Value>
                     <OnIdiom x:TypeArguments="Thickness" Phone="10,5" Default="14,6" />
@@ -25,14 +25,14 @@
             </Setter>
         </Style>
         <DataTemplate x:Key="GroupedUnsoldBlock" x:DataType="vm:AuctionPoolGroup">
-            <Border StrokeThickness="0" Padding="10" StrokeShape="RoundRectangle 10" Margin="0,2"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceMuted}, Dark={StaticResource SurfaceMutedDark}}">
+            <Border StrokeThickness="0" Padding="10" StrokeShape="RoundRectangle 12" Margin="0,2"
+                    BackgroundColor="{StaticResource SurfaceMuted}">
                 <VerticalStackLayout Spacing="6">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                        <Label Text="{Binding Header}" FontAttributes="Bold" FontSize="14" TextColor="{StaticResource Primary}"
+                        <Label Text="{Binding Header}" FontFamily="OpenSansSemibold" FontSize="14" TextColor="{StaticResource TextPrimary}"
                                VerticalOptions="Center" />
-                        <Label Grid.Column="1" Text="{Binding CountLine}" FontAttributes="Bold" FontSize="14"
-                               TextColor="{StaticResource Secondary}" VerticalOptions="Center"
+                        <Label Grid.Column="1" Text="{Binding CountLine}" FontFamily="OpenSansSemibold" FontSize="14"
+                               TextColor="{StaticResource AccentText}" VerticalOptions="Center"
                                IsVisible="{Binding ShowCount}" />
                     </Grid>
                     <Label Text="{Binding HintLine}" FontSize="11" Style="{StaticResource MutedLabel}"
@@ -42,17 +42,17 @@
                             <DataTemplate x:DataType="vm:AuctionLotEditor">
                                 <Grid ColumnDefinitions="*,Auto">
                                     <VerticalStackLayout>
-                                        <Label Text="{Binding PlayerName}" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                                        <Label Text="{Binding PlayerName}" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                                         <Label Text="{Binding BasePriceLine}" FontSize="12" Style="{StaticResource MutedLabel}"
                                                IsVisible="{Binding ShowStartAction}" />
                                     </VerticalStackLayout>
-                                    <Button Grid.Column="1" Text="Pick" Padding="12,6" Style="{StaticResource GoldButton}"
+                                    <Button Grid.Column="1" Text="Pick"
                                             IsVisible="{Binding ShowPickAction}"
                                             IsEnabled="{Binding CanPickNow}"
-                                            Clicked="OnDraftPickClicked" CommandParameter="{Binding .}" />
-                                    <Button Grid.Column="1" Text="Start" Padding="12,6" Style="{StaticResource GoldButton}"
+                                            Clicked="OnDraftPickClicked" CommandParameter="{Binding .}" Style="{StaticResource ActionButton}" />
+                                    <Button Grid.Column="1" Text="Start"
                                             IsVisible="{Binding ShowStartAction}"
-                                            Clicked="OnOpenRoundClicked" CommandParameter="{Binding .}" />
+                                            Clicked="OnOpenRoundClicked" CommandParameter="{Binding .}" Style="{StaticResource ActionButton}" />
                                 </Grid>
                             </DataTemplate>
                         </BindableLayout.ItemTemplate>
@@ -65,7 +65,7 @@
         <DataTemplate x:Key="BasicSoldCaptainCard" x:DataType="vm:AuctionCaptainPurchaseGroup">
             <Border Stroke="{StaticResource Gray200}"
                     StrokeThickness="1"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceMuted}, Dark={StaticResource SurfaceMutedDark}}"
+                    BackgroundColor="{StaticResource SurfaceMuted}"
                     StrokeShape="RoundRectangle 8"
                     Padding="10,8"
                     Margin="0,0,10,10"
@@ -74,12 +74,12 @@
                     FlexLayout.Grow="1"
                     HorizontalOptions="Fill">
                 <VerticalStackLayout Spacing="2">
-                    <Label Text="{Binding CaptainName}" FontAttributes="Bold" FontSize="12"
-                           TextColor="{StaticResource Primary}" />
-                    <Label Text="{Binding HeaderLine}" FontSize="10"
-                           TextColor="{StaticResource Secondary}" />
-                    <Label Text="{Binding WalletLine}" FontSize="10" FontAttributes="Bold"
-                           TextColor="{StaticResource Primary}"
+                    <Label Text="{Binding CaptainName}" FontFamily="OpenSansSemibold" FontSize="12"
+                           TextColor="{StaticResource TextPrimary}" />
+                    <Label Text="{Binding HeaderLine}" FontSize="11"
+                           TextColor="{StaticResource AccentText}" />
+                    <Label Text="{Binding WalletLine}" FontSize="11" FontFamily="OpenSansSemibold"
+                           TextColor="{StaticResource TextPrimary}"
                            IsVisible="{Binding ShowWalletLine}" />
                     <VerticalStackLayout BindableLayout.ItemsSource="{Binding Players}" Spacing="1">
                         <BindableLayout.ItemTemplate>
@@ -94,17 +94,17 @@
         <DataTemplate x:Key="BasicSoldCaptainRow" x:DataType="vm:AuctionCaptainPurchaseGroup">
             <Border Stroke="{StaticResource Gray200}"
                     StrokeThickness="1"
-                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceMuted}, Dark={StaticResource SurfaceMutedDark}}"
+                    BackgroundColor="{StaticResource SurfaceMuted}"
                     StrokeShape="RoundRectangle 8"
                     Padding="8,6"
                     Margin="0,0,0,6">
                 <VerticalStackLayout Spacing="2">
-                    <Label Text="{Binding CaptainName}" FontAttributes="Bold" FontSize="13"
-                           TextColor="{StaticResource Primary}" />
+                    <Label Text="{Binding CaptainName}" FontFamily="OpenSansSemibold" FontSize="13"
+                           TextColor="{StaticResource TextPrimary}" />
                     <Label Text="{Binding HeaderLine}" FontSize="11"
-                           TextColor="{StaticResource Secondary}" />
-                    <Label Text="{Binding WalletLine}" FontSize="11" FontAttributes="Bold"
-                           TextColor="{StaticResource Primary}"
+                           TextColor="{StaticResource AccentText}" />
+                    <Label Text="{Binding WalletLine}" FontSize="11" FontFamily="OpenSansSemibold"
+                           TextColor="{StaticResource TextPrimary}"
                            IsVisible="{Binding ShowWalletLine}" />
                     <VerticalStackLayout BindableLayout.ItemsSource="{Binding Players}" Spacing="1">
                         <BindableLayout.ItemTemplate>
@@ -118,23 +118,23 @@
         </DataTemplate>
         <DataTemplate x:Key="SoldByCaptainBlock" x:DataType="vm:AuctionCaptainPurchaseGroup">
             <VerticalStackLayout Spacing="8">
-                <Label Text="{Binding CaptainName}" FontAttributes="Bold" FontSize="15" TextColor="{StaticResource Primary}" />
-                <Label Text="{Binding HeaderLine}" FontSize="12" TextColor="{StaticResource Secondary}" />
-                <Label Text="{Binding WalletLine}" FontSize="12" FontAttributes="Bold"
-                       TextColor="{StaticResource Primary}"
+                <Label Text="{Binding CaptainName}" FontFamily="OpenSansSemibold" FontSize="15" TextColor="{StaticResource TextPrimary}" />
+                <Label Text="{Binding HeaderLine}" FontSize="12" TextColor="{StaticResource AccentText}" />
+                <Label Text="{Binding WalletLine}" FontSize="12" FontFamily="OpenSansSemibold"
+                       TextColor="{StaticResource TextPrimary}"
                        IsVisible="{Binding ShowWalletLine}" />
                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding GroupedPlayers}" Spacing="8"
                                      IsVisible="{Binding ShowGroupedPlayers}">
                     <BindableLayout.ItemTemplate>
                         <DataTemplate x:DataType="vm:AuctionPoolGroup">
-                            <Border StrokeThickness="0" Padding="10" StrokeShape="RoundRectangle 10"
-                                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceMuted}, Dark={StaticResource SurfaceMutedDark}}">
+                            <Border StrokeThickness="0" Padding="10" StrokeShape="RoundRectangle 12"
+                                    BackgroundColor="{StaticResource SurfaceMuted}">
                                 <VerticalStackLayout Spacing="4">
                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                        <Label Text="{Binding Header}" FontAttributes="Bold" FontSize="13"
-                                               TextColor="{StaticResource Primary}" VerticalOptions="Center" />
-                                        <Label Grid.Column="1" Text="{Binding CountLine}" FontAttributes="Bold" FontSize="14"
-                                               TextColor="{StaticResource Secondary}" VerticalOptions="Center"
+                                        <Label Text="{Binding Header}" FontFamily="OpenSansSemibold" FontSize="13"
+                                               TextColor="{StaticResource TextPrimary}" VerticalOptions="Center" />
+                                        <Label Grid.Column="1" Text="{Binding CountLine}" FontFamily="OpenSansSemibold" FontSize="14"
+                                               TextColor="{StaticResource AccentText}" VerticalOptions="Center"
                                                IsVisible="{Binding ShowCount}" />
                                     </Grid>
                                     <Label Text="{Binding HintLine}" FontSize="11" Style="{StaticResource MutedLabel}"
@@ -167,9 +167,9 @@
         <ScrollView IsVisible="{Binding ShowLiveChrome}">
             <VerticalStackLayout Spacing="12" Padding="0,0,0,12">
 
-                <Border StrokeThickness="0" BackgroundColor="#C62828" Padding="10,6" StrokeShape="RoundRectangle 8">
+                <Border StrokeThickness="0" BackgroundColor="{StaticResource Danger}" Padding="10,6" StrokeShape="RoundRectangle 8">
                     <Label Text="{Binding BannerText}"
-                           FontSize="12" FontAttributes="Bold"
+                           FontSize="12" FontFamily="OpenSansSemibold"
                            HorizontalOptions="Center" TextColor="White" />
                 </Border>
 
@@ -177,16 +177,16 @@
                 <VerticalStackLayout Spacing="12" IsVisible="{Binding IsViewMode}">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                         <VerticalStackLayout Spacing="4">
-                            <Label Text="{Binding Title}" FontSize="22" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                            <Label Text="{Binding ViewSummaryText}" FontSize="12" TextColor="{StaticResource Secondary}" />
+                            <Label Text="{Binding Title}" Style="{StaticResource PageTitle}" />
+                            <Label Text="{Binding ViewSummaryText}" FontSize="12" TextColor="{StaticResource AccentText}" />
                         </VerticalStackLayout>
-                        <Button Grid.Column="1" Text="Refresh" Padding="14,10" Style="{StaticResource GoldButton}"
+                        <Button Grid.Column="1" Text="Refresh" Style="{StaticResource GoldButton}"
                                 Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" />
                     </Grid>
                     <Border Style="{StaticResource CardBorder}" Padding="14" IsVisible="{Binding HasOpenRound}">
                         <VerticalStackLayout Spacing="6">
                             <Label Text="{Binding RoundTitle}" Style="{StaticResource SectionLabel}" Margin="0" />
-                            <Label Text="{Binding CurrentRound.PlayerName}" FontSize="20" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                            <Label Text="{Binding CurrentRound.PlayerName}" FontSize="20" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                             <Label Text="{Binding CurrentRound.BasePrice, StringFormat='Base {0:N0}'}" FontSize="13" />
                             <Label Text="{Binding RoundStatus}" Style="{StaticResource MutedLabel}" />
                             <VerticalStackLayout BindableLayout.ItemsSource="{Binding CurrentRound.Bids}" Spacing="4">
@@ -200,7 +200,7 @@
                     </Border>
                     <Border Style="{StaticResource CardBorder}" Padding="14" IsVisible="{Binding ShowDraftTurnBanner}">
                         <VerticalStackLayout Spacing="4">
-                            <Label Text="{Binding TurnBannerText}" FontSize="18" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                            <Label Text="{Binding TurnBannerText}" FontSize="18" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                             <Label Text="{Binding RoundStatus}" Style="{StaticResource MutedLabel}" />
                         </VerticalStackLayout>
                     </Border>
@@ -220,26 +220,26 @@
                                                 FlexLayout.Basis="280"
                                                 FlexLayout.Grow="1"
                                                 HorizontalOptions="Fill"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceMuted}, Dark={StaticResource SurfaceMutedDark}}">
+                                                BackgroundColor="{StaticResource SurfaceMuted}">
                                             <VerticalStackLayout Spacing="2">
-                                                <Label Text="{Binding DisplayName}" FontAttributes="Bold" FontSize="15" TextColor="{StaticResource Primary}" />
-                                                <Label Text="{Binding WalletSummary}" FontSize="12" TextColor="{StaticResource Secondary}" IsVisible="{Binding ShowWallet}" />
+                                                <Label Text="{Binding DisplayName}" FontFamily="OpenSansSemibold" FontSize="15" TextColor="{StaticResource TextPrimary}" />
+                                                <Label Text="{Binding WalletSummary}" FontSize="12" TextColor="{StaticResource AccentText}" IsVisible="{Binding ShowWallet}" />
                                                 <Label Text="{Binding SquadLine}" FontSize="12" />
                                                 <VerticalStackLayout Spacing="2" IsVisible="{Binding ShowGroupSlots}" Padding="0,6,0,0">
-                                                    <Label Text="Groups · selected / max" FontSize="10" Style="{StaticResource MutedLabel}" />
+                                                    <Label Text="Groups · selected / max" FontSize="11" Style="{StaticResource MutedLabel}" />
                                                     <VerticalStackLayout BindableLayout.ItemsSource="{Binding GroupSlots}" Spacing="2">
                                                         <BindableLayout.ItemTemplate>
                                                             <DataTemplate x:DataType="vm:AuctionGroupSlot">
                                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                                     <Label Text="{Binding Name}" FontSize="12" VerticalOptions="Center" />
-                                                                    <Label Grid.Column="1" Text="{Binding CountLine}" FontSize="13" FontAttributes="Bold"
-                                                                           TextColor="{StaticResource Secondary}" />
+                                                                    <Label Grid.Column="1" Text="{Binding CountLine}" FontSize="13" FontFamily="OpenSansSemibold"
+                                                                           TextColor="{StaticResource AccentText}" />
                                                                 </Grid>
                                                             </DataTemplate>
                                                         </BindableLayout.ItemTemplate>
                                                     </VerticalStackLayout>
                                                 </VerticalStackLayout>
-                                                <Label Text="{Binding MaxBidLine}" FontSize="12" FontAttributes="Bold" IsVisible="{Binding ShowWallet}" />
+                                                <Label Text="{Binding MaxBidLine}" FontSize="12" FontFamily="OpenSansSemibold" IsVisible="{Binding ShowWallet}" />
                                             </VerticalStackLayout>
                                         </Border>
                                     </DataTemplate>
@@ -266,7 +266,7 @@
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="vm:AuctionLotEditor">
                                         <VerticalStackLayout>
-                                            <Label Text="{Binding PlayerName}" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                                            <Label Text="{Binding PlayerName}" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                                         </VerticalStackLayout>
                                     </DataTemplate>
                                 </BindableLayout.ItemTemplate>
@@ -306,18 +306,18 @@
                 <VerticalStackLayout Spacing="12" IsVisible="{Binding IsCaptainOperateMode}">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                         <VerticalStackLayout>
-                            <Label Text="{Binding Title}" FontSize="20" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                            <Label Text="{Binding ViewSummaryText}" FontSize="12" TextColor="{StaticResource Secondary}" />
+                            <Label Text="{Binding Title}" FontSize="20" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
+                            <Label Text="{Binding ViewSummaryText}" FontSize="12" TextColor="{StaticResource AccentText}" />
                         </VerticalStackLayout>
-                        <Button Grid.Column="1" Text="Refresh" Padding="10,8" Style="{StaticResource GoldButton}"
+                        <Button Grid.Column="1" Text="Refresh" Style="{StaticResource GoldButton}"
                                 Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" />
                     </Grid>
 
-                    <Label Text="{Binding OperateHint}" TextColor="{StaticResource Primary}" />
+                    <Label Text="{Binding OperateHint}" TextColor="{StaticResource TextPrimary}" />
 
                     <Border Style="{StaticResource CardBorder}" Padding="14">
                         <VerticalStackLayout Spacing="4">
-                            <Label Text="{Binding TurnBannerText}" FontSize="18" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                            <Label Text="{Binding TurnBannerText}" FontSize="18" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                             <Label Text="{Binding RoundStatus}" Style="{StaticResource MutedLabel}" />
                             <Label Text="{Binding CaptainWaitText}"
                                    Style="{StaticResource MutedLabel}"
@@ -328,9 +328,9 @@
                     <Border Style="{StaticResource CardBorder}" Padding="14" IsVisible="{Binding HasOpenRound}">
                         <VerticalStackLayout Spacing="8">
                             <Label Text="{Binding RoundTitle}" Style="{StaticResource SectionLabel}" Margin="0" />
-                            <Label Text="{Binding CurrentRound.PlayerName}" FontSize="22" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                            <Label Text="{Binding CurrentRound.PlayerName}" Style="{StaticResource PageTitle}" />
                             <Label Text="{Binding CurrentRound.BasePrice, StringFormat='Base {0:N0}'}" />
-                            <Label Text="{Binding ClaimedCaptain.MaxBidLine}" FontAttributes="Bold" TextColor="{StaticResource Secondary}"
+                            <Label Text="{Binding ClaimedCaptain.MaxBidLine}" FontFamily="OpenSansSemibold" TextColor="{StaticResource AccentText}"
                                    IsVisible="{Binding IsAdvance}" />
                             <VerticalStackLayout BindableLayout.ItemsSource="{Binding CurrentRound.Bids}" Spacing="4">
                                 <BindableLayout.ItemTemplate>
@@ -343,7 +343,7 @@
                                 <Label Text="Your bid" FontSize="11" Style="{StaticResource MutedLabel}" />
                                 <Entry Keyboard="Numeric" Text="{Binding BidAmount}" />
                                 <HorizontalStackLayout Spacing="8" IsVisible="{Binding ShowJokerUse}" jpl:ToggleOnTap.Enable="True">
-                                    <CheckBox IsChecked="{Binding UseJoker}" Color="{StaticResource Primary}" />
+                                    <CheckBox IsChecked="{Binding UseJoker}" Color="{StaticResource AccentText}" />
                                     <Label Text="{Binding ClaimedCaptain.JokersLeft, StringFormat='Use joker (left {0})'}" VerticalOptions="Center" />
                                 </HorizontalStackLayout>
                                 <Button Text="Submit bid" Style="{StaticResource GoldButton}" Command="{Binding PlaceBidCommand}" />
@@ -361,31 +361,31 @@
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="vm:AuctionCaptainEditor">
                                         <Border StrokeThickness="0" Padding="12" StrokeShape="RoundRectangle 12"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceMuted}, Dark={StaticResource SurfaceMutedDark}}">
+                                                BackgroundColor="{StaticResource SurfaceMuted}">
                                             <VerticalStackLayout Spacing="2">
-                                                <Label Text="{Binding DisplayName}" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                                                <Label Text="Your team" FontSize="12" FontAttributes="Bold"
-                                                       TextColor="{StaticResource Secondary}"
+                                                <Label Text="{Binding DisplayName}" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
+                                                <Label Text="Your team" FontSize="12" FontFamily="OpenSansSemibold"
+                                                       TextColor="{StaticResource AccentText}"
                                                        IsVisible="{Binding IsClaimedOnThisDevice}" />
-                                                <Label Text="{Binding WalletSummary}" FontSize="12" TextColor="{StaticResource Secondary}" IsVisible="{Binding ShowWallet}" />
+                                                <Label Text="{Binding WalletSummary}" FontSize="12" TextColor="{StaticResource AccentText}" IsVisible="{Binding ShowWallet}" />
                                                 <Label Text="{Binding SquadLine}" FontSize="12" />
                                                 <VerticalStackLayout Spacing="2" IsVisible="{Binding ShowGroupSlots}" Padding="0,6,0,0">
-                                                    <Label Text="Groups · selected / max" FontSize="10" Style="{StaticResource MutedLabel}" />
+                                                    <Label Text="Groups · selected / max" FontSize="11" Style="{StaticResource MutedLabel}" />
                                                     <VerticalStackLayout BindableLayout.ItemsSource="{Binding GroupSlots}" Spacing="2">
                                                         <BindableLayout.ItemTemplate>
                                                             <DataTemplate x:DataType="vm:AuctionGroupSlot">
                                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                                     <Label Text="{Binding Name}" FontSize="12" VerticalOptions="Center" />
-                                                                    <Label Grid.Column="1" Text="{Binding CountLine}" FontSize="13" FontAttributes="Bold"
-                                                                           TextColor="{StaticResource Secondary}" />
+                                                                    <Label Grid.Column="1" Text="{Binding CountLine}" FontSize="13" FontFamily="OpenSansSemibold"
+                                                                           TextColor="{StaticResource AccentText}" />
                                                                 </Grid>
                                                             </DataTemplate>
                                                         </BindableLayout.ItemTemplate>
                                                     </VerticalStackLayout>
                                                 </VerticalStackLayout>
-                                                <Label Text="{Binding MaxBidLine}" FontSize="12" FontAttributes="Bold" IsVisible="{Binding ShowWallet}" />
-                                                <Label Text="On the clock" FontSize="12" FontAttributes="Bold"
-                                                       TextColor="{StaticResource Secondary}"
+                                                <Label Text="{Binding MaxBidLine}" FontSize="12" FontFamily="OpenSansSemibold" IsVisible="{Binding ShowWallet}" />
+                                                <Label Text="On the clock" FontSize="12" FontFamily="OpenSansSemibold"
+                                                       TextColor="{StaticResource AccentText}"
                                                        IsVisible="{Binding IsDraftTurn}" />
                                             </VerticalStackLayout>
                                         </Border>
@@ -419,17 +419,17 @@
                                     <DataTemplate x:DataType="vm:AuctionLotEditor">
                                         <Grid ColumnDefinitions="*,Auto">
                                             <VerticalStackLayout>
-                                                <Label Text="{Binding PlayerName}" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                                                <Label Text="{Binding PlayerName}" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                                                 <Label Text="{Binding BasePriceLine}" FontSize="12" Style="{StaticResource MutedLabel}"
                                                        IsVisible="{Binding ShowStartAction}" />
                                             </VerticalStackLayout>
-                                            <Button Grid.Column="1" Text="Pick" Padding="12,6" Style="{StaticResource GoldButton}"
+                                            <Button Grid.Column="1" Text="Pick"
                                                     IsVisible="{Binding ShowPickAction}"
                                                     IsEnabled="{Binding CanPickNow}"
-                                                    Clicked="OnDraftPickClicked" CommandParameter="{Binding .}" />
-                                            <Button Grid.Column="1" Text="Start" Padding="12,6" Style="{StaticResource GoldButton}"
+                                                    Clicked="OnDraftPickClicked" CommandParameter="{Binding .}" Style="{StaticResource ActionButton}" />
+                                            <Button Grid.Column="1" Text="Start"
                                                     IsVisible="{Binding ShowStartAction}"
-                                                    Clicked="OnOpenRoundClicked" CommandParameter="{Binding .}" />
+                                                    Clicked="OnOpenRoundClicked" CommandParameter="{Binding .}" Style="{StaticResource ActionButton}" />
                                         </Grid>
                                     </DataTemplate>
                                 </BindableLayout.ItemTemplate>
@@ -457,19 +457,17 @@
                 <VerticalStackLayout Spacing="12" IsVisible="{Binding ShowAuctionRun}">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                         <VerticalStackLayout>
-                            <Label Text="{Binding Title}" FontSize="20" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                            <Label Text="{Binding ViewSummaryText}" FontSize="12" TextColor="{StaticResource Secondary}" />
+                            <Label Text="{Binding Title}" FontSize="20" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
+                            <Label Text="{Binding ViewSummaryText}" FontSize="12" TextColor="{StaticResource AccentText}" />
                         </VerticalStackLayout>
                         <HorizontalStackLayout Grid.Column="1" Spacing="6">
-                            <Button Text="{Binding SettingsButtonText}" Padding="10,8" BackgroundColor="#E8EEF5"
-                                    TextColor="{StaticResource Primary}"
+                            <Button Text="{Binding SettingsButtonText}"
                                     IsVisible="{Binding ShowSettingsButton}"
-                                    Command="{Binding OpenSettingsCommand}" />
-                            <Button Text="Undo" Padding="10,8" BackgroundColor="#E8EEF5"
-                                    TextColor="{StaticResource Primary}"
+                                    Command="{Binding OpenSettingsCommand}" Style="{StaticResource TonalButton}" />
+                            <Button Text="Undo"
                                     IsVisible="{Binding ShowUndoLastPick}"
-                                    Command="{Binding UndoLastPickCommand}" />
-                            <Button Text="Refresh" Padding="10,8" Style="{StaticResource GoldButton}"
+                                    Command="{Binding UndoLastPickCommand}" Style="{StaticResource TonalButton}" />
+                            <Button Text="Refresh" Style="{StaticResource GoldButton}"
                                     Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" />
                         </HorizontalStackLayout>
                     </Grid>
@@ -479,7 +477,7 @@
                             <Label Text="{Binding RoundTitle}" Style="{StaticResource SectionLabel}" Margin="0" />
                             <Label Text="{Binding RoundStatus}" Style="{StaticResource MutedLabel}" />
                             <VerticalStackLayout IsVisible="{Binding HasOpenRound}" Spacing="8">
-                                <Label Text="{Binding CurrentRound.PlayerName}" FontSize="22" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                                <Label Text="{Binding CurrentRound.PlayerName}" Style="{StaticResource PageTitle}" />
                                 <Label Text="{Binding CurrentRound.BasePrice, StringFormat='Base {0:N0}'}" />
                                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding CurrentRound.Bids}" Spacing="4">
                                     <BindableLayout.ItemTemplate>
@@ -504,8 +502,8 @@
                                     IsVisible="{Binding ShowReveal}" Command="{Binding RevealBlindCommand}" />
                             <Button Text="Close round (highest bid)" Style="{StaticResource GoldButton}"
                                     IsVisible="{Binding ShowAdvanceClose}" Command="{Binding CloseAdvanceRoundCommand}" />
-                            <Button Text="Unsold / skip" BackgroundColor="#E8EEF5" TextColor="{StaticResource Primary}"
-                                    IsVisible="{Binding ShowUnsoldSkip}" Command="{Binding MarkUnsoldCommand}" />
+                            <Button Text="Unsold / skip"
+                                    IsVisible="{Binding ShowUnsoldSkip}" Command="{Binding MarkUnsoldCommand}" Style="{StaticResource TonalButton}" />
                         </VerticalStackLayout>
                     </Border>
 
@@ -516,27 +514,27 @@
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="vm:AuctionCaptainEditor">
                                         <Border StrokeThickness="0" Padding="12" StrokeShape="RoundRectangle 12"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceMuted}, Dark={StaticResource SurfaceMutedDark}}">
+                                                BackgroundColor="{StaticResource SurfaceMuted}">
                                             <VerticalStackLayout Spacing="2">
-                                                <Label Text="{Binding DisplayName}" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                                                <Label Text="{Binding DisplayName}" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                                                 <Label Text="{Binding SquadLine}" FontSize="12" />
                                                 <VerticalStackLayout Spacing="2" IsVisible="{Binding ShowGroupSlots}" Padding="0,6,0,0">
-                                                    <Label Text="Groups · selected / max" FontSize="10" Style="{StaticResource MutedLabel}" />
+                                                    <Label Text="Groups · selected / max" FontSize="11" Style="{StaticResource MutedLabel}" />
                                                     <VerticalStackLayout BindableLayout.ItemsSource="{Binding GroupSlots}" Spacing="2">
                                                         <BindableLayout.ItemTemplate>
                                                             <DataTemplate x:DataType="vm:AuctionGroupSlot">
                                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                                     <Label Text="{Binding Name}" FontSize="12" VerticalOptions="Center" />
-                                                                    <Label Grid.Column="1" Text="{Binding CountLine}" FontSize="13" FontAttributes="Bold"
-                                                                           TextColor="{StaticResource Secondary}" />
+                                                                    <Label Grid.Column="1" Text="{Binding CountLine}" FontSize="13" FontFamily="OpenSansSemibold"
+                                                                           TextColor="{StaticResource AccentText}" />
                                                                 </Grid>
                                                             </DataTemplate>
                                                         </BindableLayout.ItemTemplate>
                                                     </VerticalStackLayout>
                                                 </VerticalStackLayout>
-                                                <Label Text="{Binding MaxBidLine}" FontAttributes="Bold" FontSize="14" TextColor="{StaticResource Secondary}" />
-                                                <Label Text="Brings the next player" FontSize="12" FontAttributes="Bold"
-                                                       TextColor="{StaticResource Secondary}"
+                                                <Label Text="{Binding MaxBidLine}" FontFamily="OpenSansSemibold" FontSize="14" TextColor="{StaticResource AccentText}" />
+                                                <Label Text="Brings the next player" FontSize="12" FontFamily="OpenSansSemibold"
+                                                       TextColor="{StaticResource AccentText}"
                                                        IsVisible="{Binding IsDraftTurn}" />
                                             </VerticalStackLayout>
                                         </Border>
@@ -553,10 +551,10 @@
                     <Border Style="{StaticResource CardBorder}" Padding="14" IsVisible="{Binding ShowAuctionPool}">
                         <VerticalStackLayout Spacing="8">
                             <Label Text="{Binding LiveAuctionPoolTitle}" Style="{StaticResource SectionLabel}" Margin="0" />
-                            <Label Text="{Binding TurnBannerText}" FontSize="14" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                            <Label Text="{Binding TurnBannerText}" FontSize="14" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                             <Label Text="{Binding BlindLeftText}" FontSize="12" IsVisible="{Binding IsAdvance}" />
                             <HorizontalStackLayout Spacing="8" IsVisible="{Binding CanDeclareBlind}" jpl:ToggleOnTap.Enable="True">
-                                <CheckBox IsChecked="{Binding OpenAsBlind}" Color="{StaticResource Primary}" />
+                                <CheckBox IsChecked="{Binding OpenAsBlind}" Color="{StaticResource AccentText}" />
                                 <Label Text="Open as Blind Bid round" VerticalOptions="Center" />
                             </HorizontalStackLayout>
                             <VerticalStackLayout BindableLayout.ItemsSource="{Binding UnsoldLots}" Spacing="6">
@@ -564,12 +562,12 @@
                                     <DataTemplate x:DataType="vm:AuctionLotEditor">
                                         <Grid ColumnDefinitions="*,Auto">
                                             <VerticalStackLayout>
-                                                <Label Text="{Binding PlayerName}" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                                                <Label Text="{Binding PlayerName}" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                                                 <Label Text="{Binding BasePriceLine}" FontSize="12" Style="{StaticResource MutedLabel}" />
                                             </VerticalStackLayout>
-                                            <Button Grid.Column="1" Text="Start" Padding="12,6" Style="{StaticResource GoldButton}"
+                                            <Button Grid.Column="1" Text="Start"
                                                     IsVisible="{Binding ShowStartAction}"
-                                                    Clicked="OnOpenRoundClicked" CommandParameter="{Binding .}" />
+                                                    Clicked="OnOpenRoundClicked" CommandParameter="{Binding .}" Style="{StaticResource ActionButton}" />
                                         </Grid>
                                     </DataTemplate>
                                 </BindableLayout.ItemTemplate>
@@ -597,26 +595,24 @@
                 <VerticalStackLayout Spacing="12" IsVisible="{Binding ShowDraftRun}">
                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                         <VerticalStackLayout>
-                            <Label Text="{Binding Title}" FontSize="20" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                            <Label Text="{Binding ViewSummaryText}" FontSize="12" TextColor="{StaticResource Secondary}" />
+                            <Label Text="{Binding Title}" FontSize="20" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
+                            <Label Text="{Binding ViewSummaryText}" FontSize="12" TextColor="{StaticResource AccentText}" />
                         </VerticalStackLayout>
                         <HorizontalStackLayout Grid.Column="1" Spacing="6">
-                            <Button Text="{Binding SettingsButtonText}" Padding="10,8" BackgroundColor="#E8EEF5"
-                                    TextColor="{StaticResource Primary}"
+                            <Button Text="{Binding SettingsButtonText}"
                                     IsVisible="{Binding ShowSettingsButton}"
-                                    Command="{Binding OpenSettingsCommand}" />
-                            <Button Text="Undo" Padding="10,8" BackgroundColor="#E8EEF5"
-                                    TextColor="{StaticResource Primary}"
+                                    Command="{Binding OpenSettingsCommand}" Style="{StaticResource TonalButton}" />
+                            <Button Text="Undo"
                                     IsVisible="{Binding ShowUndoLastPick}"
-                                    Command="{Binding UndoLastPickCommand}" />
-                            <Button Text="Refresh" Padding="10,8" Style="{StaticResource GoldButton}"
+                                    Command="{Binding UndoLastPickCommand}" Style="{StaticResource TonalButton}" />
+                            <Button Text="Refresh" Style="{StaticResource GoldButton}"
                                     Command="{Binding RefreshCommand}" IsEnabled="{Binding CanRefresh}" />
                         </HorizontalStackLayout>
                     </Grid>
 
                     <Border Style="{StaticResource CardBorder}" Padding="14">
                         <VerticalStackLayout Spacing="6">
-                            <Label Text="{Binding TurnBannerText}" FontSize="20" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                            <Label Text="{Binding TurnBannerText}" FontSize="20" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                             <Label Text="{Binding RoundStatus}" Style="{StaticResource MutedLabel}" />
                             <Label Text="{Binding CreatorRunHint}"
                                    Style="{StaticResource MutedLabel}" />
@@ -630,26 +626,26 @@
                                 <BindableLayout.ItemTemplate>
                                     <DataTemplate x:DataType="vm:AuctionCaptainEditor">
                                         <Border StrokeThickness="0" Padding="12" StrokeShape="RoundRectangle 12"
-                                                BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceMuted}, Dark={StaticResource SurfaceMutedDark}}">
+                                                BackgroundColor="{StaticResource SurfaceMuted}">
                                             <VerticalStackLayout Spacing="2">
-                                                <Label Text="{Binding DisplayName}" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                                                <Label Text="{Binding DisplayName}" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                                                 <Label Text="{Binding SquadLine}" FontSize="12" />
                                                 <VerticalStackLayout Spacing="2" IsVisible="{Binding ShowGroupSlots}" Padding="0,6,0,0">
-                                                    <Label Text="Groups · selected / max" FontSize="10" Style="{StaticResource MutedLabel}" />
+                                                    <Label Text="Groups · selected / max" FontSize="11" Style="{StaticResource MutedLabel}" />
                                                     <VerticalStackLayout BindableLayout.ItemsSource="{Binding GroupSlots}" Spacing="2">
                                                         <BindableLayout.ItemTemplate>
                                                             <DataTemplate x:DataType="vm:AuctionGroupSlot">
                                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                                     <Label Text="{Binding Name}" FontSize="12" VerticalOptions="Center" />
-                                                                    <Label Grid.Column="1" Text="{Binding CountLine}" FontSize="13" FontAttributes="Bold"
-                                                                           TextColor="{StaticResource Secondary}" />
+                                                                    <Label Grid.Column="1" Text="{Binding CountLine}" FontSize="13" FontFamily="OpenSansSemibold"
+                                                                           TextColor="{StaticResource AccentText}" />
                                                                 </Grid>
                                                             </DataTemplate>
                                                         </BindableLayout.ItemTemplate>
                                                     </VerticalStackLayout>
                                                 </VerticalStackLayout>
-                                                <Label Text="On the clock" FontSize="12" FontAttributes="Bold"
-                                                       TextColor="{StaticResource Secondary}"
+                                                <Label Text="On the clock" FontSize="12" FontFamily="OpenSansSemibold"
+                                                       TextColor="{StaticResource AccentText}"
                                                        IsVisible="{Binding IsDraftTurn}" />
                                             </VerticalStackLayout>
                                         </Border>
@@ -677,12 +673,12 @@
                                     <DataTemplate x:DataType="vm:AuctionLotEditor">
                                         <Grid ColumnDefinitions="*,Auto">
                                             <VerticalStackLayout>
-                                                <Label Text="{Binding PlayerName}" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
+                                                <Label Text="{Binding PlayerName}" FontFamily="OpenSansSemibold" TextColor="{StaticResource TextPrimary}" />
                                             </VerticalStackLayout>
-                                            <Button Grid.Column="1" Text="Pick" Padding="12,6" Style="{StaticResource GoldButton}"
+                                            <Button Grid.Column="1" Text="Pick"
                                                     IsVisible="{Binding ShowPickAction}"
                                                     IsEnabled="{Binding CanPickNow}"
-                                                    Clicked="OnDraftPickClicked" CommandParameter="{Binding .}" />
+                                                    Clicked="OnDraftPickClicked" CommandParameter="{Binding .}" Style="{StaticResource ActionButton}" />
                                         </Grid>
                                     </DataTemplate>
                                 </BindableLayout.ItemTemplate>
@@ -712,16 +708,15 @@
         </ScrollView>
 
         <Grid IsVisible="{Binding IsSetupEdit}" RowDefinitions="Auto,Auto,*,Auto" RowSpacing="8">
-            <Border StrokeThickness="0" BackgroundColor="#C62828" Padding="10,6" StrokeShape="RoundRectangle 8">
+            <Border StrokeThickness="0" BackgroundColor="{StaticResource Danger}" Padding="10,6" StrokeShape="RoundRectangle 8">
                 <Label Text="{Binding BannerText}"
-                       FontSize="12" FontAttributes="Bold"
+                       FontSize="12" FontFamily="OpenSansSemibold"
                        HorizontalOptions="Center" TextColor="White" />
             </Border>
 
             <VerticalStackLayout Grid.Row="1" Spacing="8">
                 <Button Text="Back to live run" IsVisible="{Binding CanBackToLive}"
-                        BackgroundColor="#E8EEF5" TextColor="{StaticResource Primary}"
-                        Command="{Binding BackToRunCommand}" />
+                        Command="{Binding BackToRunCommand}" Style="{StaticResource TonalButton}" />
                 <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
                     <HorizontalStackLayout Spacing="6">
                         <ctrl:TabChipButton Text="General"
@@ -730,7 +725,7 @@
                             <Button.Triggers>
                                 <DataTrigger TargetType="Button" Binding="{Binding IsGeneralTab}" Value="True">
                                     <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                    <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                                    <Setter Property="TextColor" Value="White" />
                                 </DataTrigger>
                             </Button.Triggers>
                         </ctrl:TabChipButton>
@@ -743,7 +738,7 @@
                                 </DataTrigger>
                                 <DataTrigger TargetType="Button" Binding="{Binding IsCaptainsTab}" Value="True">
                                     <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                    <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                                    <Setter Property="TextColor" Value="White" />
                                 </DataTrigger>
                             </Button.Triggers>
                         </ctrl:TabChipButton>
@@ -756,7 +751,7 @@
                                 </DataTrigger>
                                 <DataTrigger TargetType="Button" Binding="{Binding IsPlayersTab}" Value="True">
                                     <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                    <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                                    <Setter Property="TextColor" Value="White" />
                                 </DataTrigger>
                             </Button.Triggers>
                         </ctrl:TabChipButton>
@@ -805,17 +800,16 @@
                                             <DataTemplate x:DataType="vm:AuctionBlindRoundEditor">
                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="6">
                                                     <Entry Keyboard="Numeric" Placeholder="Round no." Text="{Binding RoundNumber}" />
-                                                    <Button Grid.Column="1" Text="✕" Padding="10,6" BackgroundColor="#E8EEF5"
-                                                            TextColor="{StaticResource Primary}"
-                                                            Clicked="OnRemoveBlindRoundClicked" CommandParameter="{Binding .}" />
+                                                    <Button Grid.Column="1" Text="✕"
+                                                            Clicked="OnRemoveBlindRoundClicked" CommandParameter="{Binding .}" Style="{StaticResource TonalButton}" />
                                                 </Grid>
                                             </DataTemplate>
                                         </BindableLayout.ItemTemplate>
                                     </VerticalStackLayout>
                                     <Label Text="No blind rounds yet." FontSize="12" Style="{StaticResource MutedLabel}"
                                            IsVisible="{Binding HasNoBlindRoundRows}" />
-                                    <Button Text="+ Add round" BackgroundColor="#E8EEF5" TextColor="{StaticResource Primary}"
-                                            Command="{Binding AddBlindRoundCommand}" />
+                                    <Button Text="+ Add round"
+                                            Command="{Binding AddBlindRoundCommand}" Style="{StaticResource TonalButton}" />
                                     <Label Text="Creator picks the player. Every captain sees the name, bids secretly, and the highest bid wins when all are in. Joker cannot be used. All bids are shown after the award."
                                            Style="{StaticResource MutedLabel}" />
                                     <VerticalStackLayout Spacing="8" IsVisible="{Binding ShowLegacyBlindCount}">
@@ -836,15 +830,14 @@
                                                            Completed="OnDraftGroupNameCompleted"
                                                            Unfocused="OnDraftGroupNameCompleted" />
                                                     <Entry Grid.Column="1" Keyboard="Numeric" Placeholder="Max" Text="{Binding MaxPerCaptain}" />
-                                                    <Button Grid.Column="2" Text="✕" Padding="10,6" BackgroundColor="#E8EEF5"
-                                                            TextColor="{StaticResource Primary}"
-                                                            Clicked="OnRemoveDraftGroupClicked" CommandParameter="{Binding .}" />
+                                                    <Button Grid.Column="2" Text="✕"
+                                                            Clicked="OnRemoveDraftGroupClicked" CommandParameter="{Binding .}" Style="{StaticResource TonalButton}" />
                                                 </Grid>
                                             </DataTemplate>
                                         </BindableLayout.ItemTemplate>
                                     </VerticalStackLayout>
-                                    <Button Text="+ Add group" BackgroundColor="#E8EEF5" TextColor="{StaticResource Primary}"
-                                            Command="{Binding AddDraftGroupCommand}" />
+                                    <Button Text="+ Add group"
+                                            Command="{Binding AddDraftGroupCommand}" Style="{StaticResource TonalButton}" />
                                 </VerticalStackLayout>
                             </VerticalStackLayout>
                         </Border>
@@ -858,9 +851,8 @@
                                        Style="{StaticResource MutedLabel}" />
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                     <Entry Placeholder="Filter by name" Text="{Binding CaptainNameFilter}" />
-                                    <Button Grid.Column="1" Text="Add all" Padding="12,6" FontSize="12" MinimumWidthRequest="76"
-                                            BackgroundColor="#E8EEF5" TextColor="{StaticResource Primary}"
-                                            Command="{Binding AddAllCaptainsCommand}" />
+                                    <Button Grid.Column="1" Text="Add all" MinimumWidthRequest="76"
+                                            Command="{Binding AddAllCaptainsCommand}" Style="{StaticResource TonalButton}" />
                                 </Grid>
                                 <FlexLayout BindableLayout.ItemsSource="{Binding VisibleCaptainCandidates}"
                                             Wrap="Wrap"
@@ -876,24 +868,24 @@
                                                     FlexLayout.Basis="280"
                                                     FlexLayout.Grow="1"
                                                     HorizontalOptions="Fill"
-                                                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceMuted}, Dark={StaticResource SurfaceMutedDark}}"
+                                                    BackgroundColor="{StaticResource SurfaceMuted}"
                                                     StrokeShape="RoundRectangle 8">
                                                 <VerticalStackLayout Spacing="6">
                                                     <Grid ColumnDefinitions="*,Auto">
                                                         <Label Text="{Binding FullName}" VerticalOptions="Center" LineBreakMode="TailTruncation"
-                                                               TextColor="{AppThemeBinding Light={StaticResource TextPrimary}, Dark={StaticResource White}}" />
+                                                               TextColor="{StaticResource TextPrimary}" />
                                                         <Button Grid.Column="1" Padding="12,6" FontSize="12" MinimumWidthRequest="76"
                                                                 Clicked="OnToggleCaptainClicked" CommandParameter="{Binding .}">
                                                             <Button.Triggers>
                                                                 <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
                                                                     <Setter Property="Text" Value="Added" />
                                                                     <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                                                    <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                                                                    <Setter Property="TextColor" Value="White" />
                                                                 </DataTrigger>
                                                                 <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="False">
                                                                     <Setter Property="Text" Value="Add" />
-                                                                    <Setter Property="BackgroundColor" Value="#E8EEF5" />
-                                                                    <Setter Property="TextColor" Value="{StaticResource Primary}" />
+                                                                    <Setter Property="BackgroundColor" Value="{StaticResource SurfaceMuted}" />
+                                                                    <Setter Property="TextColor" Value="{StaticResource TextPrimary}" />
                                                                 </DataTrigger>
                                                             </Button.Triggers>
                                                         </Button>
@@ -908,12 +900,10 @@
                                                                MaxLength="12" />
                                                         <HorizontalStackLayout Spacing="8"
                                                                                IsVisible="{Binding Editor.ShowPickOrderButtons}">
-                                                            <Button Text="Up" Padding="12,6" BackgroundColor="#E8EEF5"
-                                                                    TextColor="{StaticResource Primary}"
-                                                                    Clicked="OnMoveCaptainUpClicked" CommandParameter="{Binding Editor}" />
-                                                            <Button Text="Down" Padding="12,6" BackgroundColor="#E8EEF5"
-                                                                    TextColor="{StaticResource Primary}"
-                                                                    Clicked="OnMoveCaptainDownClicked" CommandParameter="{Binding Editor}" />
+                                                            <Button Text="Up"
+                                                                    Clicked="OnMoveCaptainUpClicked" CommandParameter="{Binding Editor}" Style="{StaticResource TonalButton}" />
+                                                            <Button Text="Down"
+                                                                    Clicked="OnMoveCaptainDownClicked" CommandParameter="{Binding Editor}" Style="{StaticResource TonalButton}" />
                                                         </HorizontalStackLayout>
                                                     </VerticalStackLayout>
                                                 </VerticalStackLayout>
@@ -932,9 +922,8 @@
                                 <Label Text="{Binding SetupHint}" Style="{StaticResource MutedLabel}" />
                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                     <Entry Placeholder="Filter by name" Text="{Binding PlayerNameFilter}" />
-                                    <Button Grid.Column="1" Text="Add all" Padding="12,6" FontSize="12" MinimumWidthRequest="76"
-                                            BackgroundColor="#E8EEF5" TextColor="{StaticResource Primary}"
-                                            Command="{Binding AddAllPlayersCommand}" />
+                                    <Button Grid.Column="1" Text="Add all" MinimumWidthRequest="76"
+                                            Command="{Binding AddAllPlayersCommand}" Style="{StaticResource TonalButton}" />
                                 </Grid>
                                 <FlexLayout BindableLayout.ItemsSource="{Binding VisiblePlayerCandidates}"
                                             Wrap="Wrap"
@@ -950,23 +939,23 @@
                                                     FlexLayout.Basis="260"
                                                     FlexLayout.Grow="1"
                                                     HorizontalOptions="Fill"
-                                                    BackgroundColor="{AppThemeBinding Light={StaticResource SurfaceMuted}, Dark={StaticResource SurfaceMutedDark}}"
+                                                    BackgroundColor="{StaticResource SurfaceMuted}"
                                                     StrokeShape="RoundRectangle 8">
                                                 <Grid ColumnDefinitions="*,Auto">
                                                     <Label Text="{Binding FullName}" VerticalOptions="Center" LineBreakMode="TailTruncation"
-                                                           TextColor="{AppThemeBinding Light={StaticResource TextPrimary}, Dark={StaticResource White}}" />
+                                                           TextColor="{StaticResource TextPrimary}" />
                                                     <Button Grid.Column="1" Padding="12,6" FontSize="12" MinimumWidthRequest="76"
                                                             Clicked="OnTogglePlayerClicked" CommandParameter="{Binding .}">
                                                         <Button.Triggers>
                                                             <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="True">
                                                                 <Setter Property="Text" Value="Added" />
                                                                 <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
-                                                                <Setter Property="TextColor" Value="{StaticResource Secondary}" />
+                                                                <Setter Property="TextColor" Value="White" />
                                                             </DataTrigger>
                                                             <DataTrigger TargetType="Button" Binding="{Binding IsSelected}" Value="False">
                                                                 <Setter Property="Text" Value="Add" />
-                                                                <Setter Property="BackgroundColor" Value="#E8EEF5" />
-                                                                <Setter Property="TextColor" Value="{StaticResource Primary}" />
+                                                                <Setter Property="BackgroundColor" Value="{StaticResource SurfaceMuted}" />
+                                                                <Setter Property="TextColor" Value="{StaticResource TextPrimary}" />
                                                             </DataTrigger>
                                                         </Button.Triggers>
                                                     </Button>
@@ -985,8 +974,8 @@
                                     <BindableLayout.ItemTemplate>
                                         <DataTemplate x:DataType="vm:AuctionLotEditor">
                                             <Grid ColumnDefinitions="*,120">
-                                                <Label Text="{Binding PlayerName}" VerticalOptions="Center" FontAttributes="Bold"
-                                                       TextColor="{StaticResource Primary}" />
+                                                <Label Text="{Binding PlayerName}" VerticalOptions="Center" FontFamily="OpenSansSemibold"
+                                                       TextColor="{StaticResource TextPrimary}" />
                                                 <Entry Grid.Column="1" Keyboard="Numeric" Placeholder="Base" Text="{Binding BasePrice}" />
                                             </Grid>
                                         </DataTemplate>
@@ -1017,7 +1006,7 @@
                                        FontSize="{OnIdiom Phone=14, Default=13}" />
                                 <Label Text="Sold / price / captain stay on screen until Save."
                                        Style="{StaticResource MutedLabel}"
-                                       FontSize="{OnIdiom Phone=11, Default=10}" />
+                                       FontSize="{OnIdiom Phone=11, Default=11}" />
 
                                 <!-- Desktop: compact single-row editors -->
                                 <VerticalStackLayout BindableLayout.ItemsSource="{Binding Lots}" Spacing="4"
@@ -1031,9 +1020,9 @@
                                                     Padding="8,4">
                                                 <Grid ColumnDefinitions="*,72,52,72,160" ColumnSpacing="6">
                                                     <Label Text="{Binding PlayerName}"
-                                                           FontAttributes="Bold"
+                                                           FontFamily="OpenSansSemibold"
                                                            FontSize="12"
-                                                           TextColor="{StaticResource Primary}"
+                                                           TextColor="{StaticResource TextPrimary}"
                                                            VerticalOptions="Center"
                                                            LineBreakMode="TailTruncation" />
                                                     <Entry Grid.Column="1"
@@ -1044,7 +1033,7 @@
                                                            HeightRequest="30"
                                                            MinimumHeightRequest="30" />
                                                     <HorizontalStackLayout Grid.Column="2" Spacing="2" VerticalOptions="Center">
-                                                        <CheckBox IsChecked="{Binding IsSold}" Color="{StaticResource Primary}"
+                                                        <CheckBox IsChecked="{Binding IsSold}" Color="{StaticResource AccentText}"
                                                                   HeightRequest="28" WidthRequest="28" />
                                                         <Label Text="Sold" VerticalOptions="Center" FontSize="11" />
                                                     </HorizontalStackLayout>
@@ -1083,14 +1072,14 @@
                                                     Padding="8,6">
                                                 <VerticalStackLayout Spacing="4">
                                                     <Label Text="{Binding PlayerName}"
-                                                           FontAttributes="Bold"
+                                                           FontFamily="OpenSansSemibold"
                                                            FontSize="13"
-                                                           TextColor="{StaticResource Primary}" />
+                                                           TextColor="{StaticResource TextPrimary}" />
                                                     <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
                                                         <Entry Keyboard="Numeric" Placeholder="Base" Text="{Binding BasePrice}"
                                                                FontSize="12" HeightRequest="34" MinimumHeightRequest="34" />
                                                         <HorizontalStackLayout Grid.Column="1" Spacing="4" VerticalOptions="Center">
-                                                            <CheckBox IsChecked="{Binding IsSold}" Color="{StaticResource Primary}" />
+                                                            <CheckBox IsChecked="{Binding IsSold}" Color="{StaticResource AccentText}" />
                                                             <Label Text="Sold" VerticalOptions="Center" FontSize="12" />
                                                         </HorizontalStackLayout>
                                                     </Grid>
@@ -1124,10 +1113,10 @@
                                         <DataTemplate x:DataType="vm:AuctionPoolGroup">
                                             <VerticalStackLayout Spacing="6">
                                                 <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                                                    <Label Text="{Binding Header}" FontAttributes="Bold" FontSize="14"
-                                                           TextColor="{StaticResource Primary}" VerticalOptions="Center" />
-                                                    <Label Grid.Column="1" Text="{Binding CountLine}" FontAttributes="Bold" FontSize="13"
-                                                           TextColor="{StaticResource Secondary}" VerticalOptions="Center"
+                                                    <Label Text="{Binding Header}" FontFamily="OpenSansSemibold" FontSize="14"
+                                                           TextColor="{StaticResource TextPrimary}" VerticalOptions="Center" />
+                                                    <Label Grid.Column="1" Text="{Binding CountLine}" FontFamily="OpenSansSemibold" FontSize="13"
+                                                           TextColor="{StaticResource AccentText}" VerticalOptions="Center"
                                                            IsVisible="{Binding ShowCount}" />
                                                 </Grid>
                                                 <Label Text="{Binding HintLine}" FontSize="11" Style="{StaticResource MutedLabel}"
@@ -1136,8 +1125,8 @@
                                                     <BindableLayout.ItemTemplate>
                                                         <DataTemplate x:DataType="vm:AuctionLotEditor">
                                                             <Grid ColumnDefinitions="*,160">
-                                                                <Label Text="{Binding PlayerName}" VerticalOptions="Center" FontAttributes="Bold"
-                                                                       TextColor="{StaticResource Primary}" />
+                                                                <Label Text="{Binding PlayerName}" VerticalOptions="Center" FontFamily="OpenSansSemibold"
+                                                                       TextColor="{StaticResource TextPrimary}" />
                                                                 <Picker Grid.Column="1" Title="Group"
                                                                         ItemsSource="{Binding GroupChoices}"
                                                                         SelectedIndex="{Binding GroupChoiceIndex}" />

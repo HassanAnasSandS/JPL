@@ -1,53 +1,60 @@
-﻿<?xml version="1.0" encoding="UTF-8" ?>
-<?xaml-comp compile="true" ?>
+<?xml version="1.0" encoding="UTF-8" ?>
+<!-- Design tokens. Pages use these names only, never raw hex, so light and dark stay in step. -->
 <ResourceDictionary
     xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
-    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml">
-
-    <!-- JPL brand -->
-    <Color x:Key="Primary">#0D1B2A</Color>
-    <Color x:Key="PrimaryDark">#D4AF37</Color>
-    <Color x:Key="PrimaryDarkText">#0D1B2A</Color>
-    <Color x:Key="Secondary">#D4AF37</Color>
-    <Color x:Key="SecondaryDarkText">#0D1B2A</Color>
-    <Color x:Key="Tertiary">#1B2838</Color>
-
-    <Color x:Key="PageBackground">#F2F4F7</Color>
-    <Color x:Key="PageBackgroundDark">#0B1220</Color>
+    xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+    x:Class="JPL.Theme.LightColors">
+    <Color x:Key="Primary">#0F2240</Color>
+    <Color x:Key="PrimaryDark">#F5B83D</Color>
+    <Color x:Key="PrimaryDarkText">#0B1830</Color>
+    <Color x:Key="Secondary">#F5B83D</Color>
+    <Color x:Key="SecondaryDarkText">#0B1830</Color>
+    <Color x:Key="Tertiary">#1C3558</Color>
+    <Color x:Key="OnAccent">#0B1830</Color>
+    <Color x:Key="AccentPressed">#E3A528</Color>
+    <Color x:Key="AccentSoft">#FFF4D9</Color>
+    <Color x:Key="AccentText">#8F5B00</Color>
+    <Color x:Key="PageBackground">#F4F6FA</Color>
+    <Color x:Key="PageBackgroundDark">#0A121E</Color>
     <Color x:Key="CardBackground">#FFFFFF</Color>
-    <Color x:Key="CardBackgroundDark">#152033</Color>
-    <Color x:Key="SurfaceMuted">#E8EDF3</Color>
-    <Color x:Key="SurfaceMutedDark">#243447</Color>
-    <Color x:Key="TextPrimary">#0D1B2A</Color>
-    <Color x:Key="TextSecondary">#5A6A7A</Color>
-    <Color x:Key="Success">#15803D</Color>
-    <Color x:Key="Danger">#C62828</Color>
-    <Color x:Key="AccentBlue">#1565C0</Color>
-
-    <Color x:Key="White">White</Color>
-    <Color x:Key="Black">Black</Color>
-    <Color x:Key="OffBlack">#0B1220</Color>
-
-    <Color x:Key="Gray100">#E8EDF3</Color>
-    <Color x:Key="Gray200">#D0D7E0</Color>
-    <Color x:Key="Gray300">#ACACAC</Color>
-    <Color x:Key="Gray400">#919191</Color>
-    <Color x:Key="Gray500">#6E6E6E</Color>
-    <Color x:Key="Gray600">#404040</Color>
-    <Color x:Key="Gray900">#212121</Color>
-    <Color x:Key="Gray950">#141414</Color>
-
-    <SolidColorBrush x:Key="PrimaryBrush" Color="{StaticResource Primary}"/>
-    <SolidColorBrush x:Key="SecondaryBrush" Color="{StaticResource Secondary}"/>
-    <SolidColorBrush x:Key="TertiaryBrush" Color="{StaticResource Tertiary}"/>
-    <SolidColorBrush x:Key="WhiteBrush" Color="{StaticResource White}"/>
-    <SolidColorBrush x:Key="BlackBrush" Color="{StaticResource Black}"/>
-    <SolidColorBrush x:Key="Gray100Brush" Color="{StaticResource Gray100}"/>
-    <SolidColorBrush x:Key="Gray200Brush" Color="{StaticResource Gray200}"/>
-    <SolidColorBrush x:Key="Gray300Brush" Color="{StaticResource Gray300}"/>
-    <SolidColorBrush x:Key="Gray400Brush" Color="{StaticResource Gray400}"/>
-    <SolidColorBrush x:Key="Gray500Brush" Color="{StaticResource Gray500}"/>
-    <SolidColorBrush x:Key="Gray600Brush" Color="{StaticResource Gray600}"/>
-    <SolidColorBrush x:Key="Gray900Brush" Color="{StaticResource Gray900}"/>
-    <SolidColorBrush x:Key="Gray950Brush" Color="{StaticResource Gray950}"/>
+    <Color x:Key="CardBackgroundDark">#131E2E</Color>
+    <Color x:Key="SurfaceMuted">#EBEFF5</Color>
+    <Color x:Key="SurfaceMutedDark">#1F2D41</Color>
+    <Color x:Key="RowAlt">#F7F9FC</Color>
+    <Color x:Key="FieldBackground">#FFFFFF</Color>
+    <Color x:Key="Outline">#DFE5EE</Color>
+    <Color x:Key="OutlineStrong">#C5CEDB</Color>
+    <Color x:Key="TextPrimary">#101B2D</Color>
+    <Color x:Key="TextSecondary">#576579</Color>
+    <Color x:Key="TextHint">#7A889B</Color>
+    <Color x:Key="ActionBackground">#0F2240</Color>
+    <Color x:Key="ChipSelected">#0F2240</Color>
+    <Color x:Key="Link">#1D5FD0</Color>
+    <Color x:Key="Success">#0B7A4B</Color>
+    <Color x:Key="SuccessSoft">#E3F6EC</Color>
+    <Color x:Key="Danger">#CF2F27</Color>
+    <Color x:Key="DangerSoft">#FDECEA</Color>
+    <Color x:Key="Warning">#8F5B00</Color>
+    <Color x:Key="WarningSoft">#FFF4D9</Color>
+    <Color x:Key="AccentBlue">#1D5FD0</Color>
+    <Color x:Key="InfoSoft">#E8F0FE</Color>
+    <Color x:Key="Night">#0B1626</Color>
+    <Color x:Key="NightCard">#14233A</Color>
+    <Color x:Key="NightRaised">#20324E</Color>
+    <Color x:Key="NightLine">#2C4163</Color>
+    <Color x:Key="NightText">#FFFFFF</Color>
+    <Color x:Key="NightMuted">#B3C0D2</Color>
+    <Color x:Key="NightDim">#8698B0</Color>
+    <Color x:Key="White">#FFFFFF</Color>
+    <Color x:Key="Black">#000000</Color>
+    <Color x:Key="OffBlack">#0A121E</Color>
+    <Color x:Key="Gray100">#EBEFF5</Color>
+    <Color x:Key="Gray200">#D5DCE6</Color>
+    <Color x:Key="Gray300">#AAB4C2</Color>
+    <Color x:Key="Gray400">#8A96A6</Color>
+    <Color x:Key="Gray500">#667386</Color>
+    <Color x:Key="Gray600">#465264</Color>
+    <Color x:Key="Gray800">#1F2D41</Color>
+    <Color x:Key="Gray900">#131E2E</Color>
+    <Color x:Key="Gray950">#0A121E</Color>
 </ResourceDictionary>

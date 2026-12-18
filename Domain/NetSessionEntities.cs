@@ -17,6 +17,10 @@ public sealed class NetSession : ILeagueScoped
     public NetSessionStatus Status { get; set; } = NetSessionStatus.Setup;
     /// <summary>Participating players JSON for offline scoring.</summary>
     public string? PlayerRosterJson { get; set; }
+    /// <summary>Admin who started the session — only they may score it.</summary>
+    public Guid? StartedByUserId { get; set; }
+    /// <summary>App install the session was started on — scoring stays on that device.</summary>
+    public Guid? StartedOnDeviceId { get; set; }
     public long Version { get; set; } = 1;
     public DateTime CreatedAtUtc { get; set; } = DateTime.Now;
     public DateTime UpdatedAtUtc { get; set; } = DateTime.Now;

@@ -1,3 +1,4 @@
+using JPL.Services;
 using JPL.ViewModels;
 
 namespace JPL.Pages;
@@ -5,6 +6,7 @@ namespace JPL.Pages;
 public partial class FormatsPage : ContentPage
 {
     private readonly FormatsViewModel _vm;
+    private readonly RefreshGate _refresh = new();
 
     public FormatsPage(FormatsViewModel vm)
     {
@@ -15,7 +17,7 @@ public partial class FormatsPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        PageSafe.Run(() => _vm.LoadCommand.ExecuteAsync(null));
+        PageSafe.Run(() => _refresh.RunIfStaleAsync(() => _vm.LoadCommand.ExecuteAsync(null), () => string.IsNullOrEmpty(_vm.ErrorMessage)));
     }
 
     private void OnAddClicked(object? sender, EventArgs e)

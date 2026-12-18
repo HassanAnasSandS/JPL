@@ -25,6 +25,7 @@ public static class MauiProgram
             })
             .ConfigureMauiHandlers(handlers =>
             {
+                Controls.ModernInputs.Configure();
                 Microsoft.Maui.Handlers.ButtonHandler.Mapper.AppendToMapping(
                     "AppBusyClick",
                     static (_, view) =>
@@ -187,6 +188,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<SyncService>();
         builder.Services.AddSingleton<ISyncService>(sp => sp.GetRequiredService<SyncService>());
         builder.Services.AddSingleton<ISyncTrigger>(sp => sp.GetRequiredService<SyncService>());
+        builder.Services.AddSingleton<IAutoSyncScheduler, AutoSyncScheduler>();
         builder.Services.AddSingleton<IMatchSquadCache, MatchSquadCache>();
 
         builder.Services.AddSingleton<IUsersModuleGate, UsersModuleGate>();
@@ -211,6 +213,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<IFormatService, FormatService>();
 
         builder.Services.AddTransient<LoginViewModel>();
+        builder.Services.AddTransient<RegisterLeagueViewModel>();
         builder.Services.AddTransient<ModeChooserViewModel>();
         builder.Services.AddTransient<LeaguePickerViewModel>();
         builder.Services.AddSingleton<LeaguesViewModel>();
@@ -239,6 +242,7 @@ public static class MauiProgram
         builder.Services.AddTransient<UserEditViewModel>();
         builder.Services.AddSingleton<LeagueManagementViewModel>();
         builder.Services.AddTransient<LeagueManageEditViewModel>();
+        builder.Services.AddTransient<LeagueSubscriptionViewModel>();
         builder.Services.AddSingleton<VenueBookingsViewModel>();
         builder.Services.AddTransient<VenueBookingEditViewModel>();
         builder.Services.AddSingleton<ExpensesViewModel>();
@@ -256,6 +260,7 @@ public static class MauiProgram
         builder.Services.AddTransient<SeriesDetailViewModel>();
 
         builder.Services.AddTransient<LoginPage>();
+        builder.Services.AddTransient<RegisterLeaguePage>();
         builder.Services.AddTransient<ModeChooserPage>();
         builder.Services.AddTransient<LeaguePickerPage>();
         builder.Services.AddTransient<LeaguesPage>();
@@ -284,6 +289,7 @@ public static class MauiProgram
         builder.Services.AddTransient<UserEditPage>();
         builder.Services.AddTransient<LeagueManagementPage>();
         builder.Services.AddTransient<LeagueManageEditPage>();
+        builder.Services.AddTransient<LeagueSubscriptionPage>();
         builder.Services.AddTransient<VenueBookingsPage>();
         builder.Services.AddTransient<VenueBookingEditPage>();
         builder.Services.AddTransient<ExpensesPage>();

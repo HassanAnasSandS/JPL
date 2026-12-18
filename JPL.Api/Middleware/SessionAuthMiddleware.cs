@@ -6,8 +6,8 @@ namespace JPL.Api.Middleware;
 
 /// <summary>
 /// Requires Bearer token on all /api/* calls except login + health.
-/// Re-checks the user in SQL on every request — deleted / inactive → 401.
-/// Token format from login: {opaque}.{userId:N}
+/// Validates the bearer against UserSessions (hash, expiry, revocation), then re-checks
+/// the user in SQL — deleted / inactive → 401. Token format from login: {secret}.{userId:N}
 /// </summary>
 public sealed class SessionAuthMiddleware
 {
@@ -15,12 +15,43 @@ public sealed class SessionAuthMiddleware
 
     public SessionAuthMiddleware(RequestDelegate next) => _next = next;
 
-    public async Task InvokeAsync(HttpContext context, IApiDbFactory dbs)
+    public async Task InvokeAsync(HttpContext context, IApiDbFactory dbs, SessionTokenService sessions)
     {
         var path = context.Request.Path.Value ?? string.Empty;
         if (!path.StartsWith("/api", StringComparison.OrdinalIgnoreCase) ||
             IsAnonymous(path))
         {
+            await _next(context).ConfigureAwait(false);
+            return;
+        }
+
+        // Public website: served as the built-in Guest account, with no token (see GuestWebGateway).
+        if (context.Items.ContainsKey(GuestWebGateway.ItemKey))
+        {
+            await using var master = dbs.CreateMaster();
+            var guest = await master.Users.AsNoTracking()
+                .Where(u => u.Username == "user" && u.Role == Models.AppRole.Guest && u.IsActive)
+                .Select(u => new { u.Id, u.Username })
+                .FirstOrDefaultAsync(context.RequestAborted)
+                .ConfigureAwait(false);
+            if (guest is null)
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                await context.Response.WriteAsync("Guest access is not available.").ConfigureAwait(false);
+                return;
+            }
+
+            context.User = new ClaimsPrincipal(new ClaimsIdentity(
+                new[]
+                {
+                    new Claim(ClaimTypes.NameIdentifier, guest.Id.ToString("D")),
+                    new Claim(ClaimTypes.Name, guest.Username),
+                    new Claim(ClaimTypes.Role, nameof(Models.AppRole.Guest))
+                },
+                authenticationType: "JplGuestWeb"));
+            context.Items["JplUserId"] = guest.Id;
+            context.Items["JplUsername"] = guest.Username;
+            context.Items["JplRole"] = nameof(Models.AppRole.Guest);
             await _next(context).ConfigureAwait(false);
             return;
         }
@@ -34,6 +65,21 @@ public sealed class SessionAuthMiddleware
         }
 
         await using var db = dbs.CreateMaster();
+
+        // The token's random part must match a live server-side session for this user.
+        if (!await sessions.ValidateAsync(db, token, userId, context.RequestAborted).ConfigureAwait(false))
+        {
+            context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+            context.Response.ContentType = "application/json";
+            await context.Response.WriteAsJsonAsync(new
+                {
+                    code = "session_expired",
+                    message = SessionTokenService.ExpiredMessage
+                })
+                .ConfigureAwait(false);
+            return;
+        }
+
         var user = await db.Users.IgnoreQueryFilters().AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == userId, context.RequestAborted)
             .ConfigureAwait(false);
@@ -128,12 +174,5 @@ public sealed class SessionAuthMiddleware
     }
 
     private static bool TryParseUserId(string token, out Guid userId)
-    {
-        userId = Guid.Empty;
-        var dot = token.LastIndexOf('.');
-        if (dot <= 0 || dot >= token.Length - 1)
-            return false;
-
-        return Guid.TryParseExact(token[(dot + 1)..], "N", out userId);
-    }
+        => SessionTokenService.TryParseUserId(token, out userId);
 }

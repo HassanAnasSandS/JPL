@@ -10,6 +10,9 @@ namespace JPL.Services;
 /// </summary>
 public sealed class AuthHttpMessageHandler : DelegatingHandler
 {
+    /// <summary>Public sign-up: no session is sent, whoever is signed in.</summary>
+    private const string RegisterPath = "/api/public/leagues/register";
+
     private readonly AuthTokenStore _tokens;
     private readonly IServiceProvider _services;
 
@@ -28,8 +31,12 @@ public sealed class AuthHttpMessageHandler : DelegatingHandler
 
         // League Admin uses SQLite as the working store. Do not let a feature page,
         // background cache refresh, or accidental API fallback reach either server.
-        // Only explicit sync endpoints may reach the league API during a sync run.
-        if (!path.Contains("/api/auth/login", StringComparison.OrdinalIgnoreCase))
+        // Only explicit sync endpoints may reach the league API during a sync run —
+        // plus the live modules (Auction/Drafting, Venue Bookings, Expenses),
+        // which every role handles directly on the server.
+        if (!path.Contains("/api/auth/login", StringComparison.OrdinalIgnoreCase)
+            && !path.EndsWith(RegisterPath, StringComparison.OrdinalIgnoreCase)
+            && !path.Contains("/api/auth/logout", StringComparison.OrdinalIgnoreCase))
         {
             var auth = _services.GetService<IAuthService>();
             if (auth?.Current?.Role == AppRole.Admin)
@@ -37,16 +44,19 @@ public sealed class AuthHttpMessageHandler : DelegatingHandler
                 var selectedLeagueId = _services.GetService<ILeagueContext>()?.CurrentLeagueId;
                 var canSync = LeagueSyncPolicy.AllowsLocalOfflineSync(auth.Current, selectedLeagueId);
                 var isSyncing = _services.GetService<ISyncService>()?.IsSyncing == true;
-                if (!IsSyncRequest(path, request.Method, canSync, isSyncing, AdminSyncRequestScope.IsActive))
+                if (!LiveModules.IsLiveModulePath(path)
+                    && !IsSyncRequest(path, request.Method, canSync, isSyncing, AdminSyncRequestScope.IsActive))
                     throw new OfflineException("League Admin data is local-first. Run Sync to contact the server.");
             }
         }
 
         var sentToken = false;
+        var isLogout = path.Contains("/api/auth/logout", StringComparison.OrdinalIgnoreCase);
         if (!isAnonymous)
         {
             var token = _tokens.Token;
-            if (!string.IsNullOrWhiteSpace(token))
+            // Logout carries the ending session's token explicitly — it may already be cleared here.
+            if (!isLogout && !string.IsNullOrWhiteSpace(token))
             {
                 sentToken = true;
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
@@ -56,6 +66,15 @@ public sealed class AuthHttpMessageHandler : DelegatingHandler
             if (league?.CurrentLeagueId is Guid leagueId && leagueId != Guid.Empty)
                 request.Headers.TryAddWithoutValidation("X-League-Id", leagueId.ToString("D"));
         }
+
+        var requestLeague = RequestLeagueId(request);
+        var isPush = request.Method == HttpMethod.Post
+                     && (path.EndsWith("/api/sync", StringComparison.OrdinalIgnoreCase)
+                         || path.Contains("/api/live", StringComparison.OrdinalIgnoreCase));
+        // Expired league: keep local changes queued instead of sending them to be refused.
+        // OfflineException makes the outbox put rows back to Pending without counting an attempt.
+        if (isPush && LeagueSubscriptionState.Evaluate(requestLeague) is { IsReadOnly: true } expired)
+            throw new OfflineException(expired.Message + " Your changes are kept on this device and will be sent after renewal.");
 
         HttpResponseMessage response;
         try
@@ -93,7 +112,57 @@ public sealed class AuthHttpMessageHandler : DelegatingHandler
             }
         }
 
+        if (requestLeague is Guid subscriptionLeague
+            && response.Headers.TryGetValues(LeagueSubscriptionState.HeaderName, out var subscriptionValues)
+            && LeagueSubscriptionState.TryParseHeader(subscriptionValues.FirstOrDefault(), out var subscription))
+            LeagueSubscriptionState.Update(subscriptionLeague, subscription);
+
+        if (response.StatusCode == HttpStatusCode.Forbidden)
+        {
+            var body = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            response.Content = new StringContent(body, System.Text.Encoding.UTF8, "application/json");
+            if (body.Contains("subscription_expired", StringComparison.Ordinal))
+            {
+                var message = SubscriptionMessage(body);
+                response.Dispose();
+                if (isPush)
+                    throw new OfflineException(message + " Your changes are kept on this device and will be sent after renewal.");
+                throw new InvalidOperationException(message);
+            }
+        }
+
+        // A successful write changes what list pages show (API roles have no local DB).
+        if (response.IsSuccessStatusCode
+            && request.Method != HttpMethod.Get
+            && request.Method != HttpMethod.Head
+            && !path.Contains("/api/auth/", StringComparison.OrdinalIgnoreCase)
+            && !path.Contains("/api/sync", StringComparison.OrdinalIgnoreCase)
+            && !path.Contains("/api/live", StringComparison.OrdinalIgnoreCase))
+            DataFreshness.Bump();
+
         return response;
+    }
+
+    private static Guid? RequestLeagueId(HttpRequestMessage request)
+        => request.Headers.TryGetValues("X-League-Id", out var values)
+           && Guid.TryParse(values.FirstOrDefault(), out var id) && id != Guid.Empty
+            ? id
+            : null;
+
+    private static string SubscriptionMessage(string body)
+    {
+        try
+        {
+            using var doc = System.Text.Json.JsonDocument.Parse(body);
+            if (doc.RootElement.TryGetProperty("message", out var m) && m.GetString() is { Length: > 0 } text)
+                return text;
+        }
+        catch
+        {
+            /* not JSON */
+        }
+
+        return "This league's subscription has expired. It is read-only until the annual fee is paid.";
     }
 
     private static bool IsAnonymous(string path)
@@ -101,6 +170,8 @@ public sealed class AuthHttpMessageHandler : DelegatingHandler
         if (path.Contains("/api/auth/login", StringComparison.OrdinalIgnoreCase))
             return true;
         if (path.Contains("/api/health", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (path.EndsWith(RegisterPath, StringComparison.OrdinalIgnoreCase))
             return true;
         return false;
     }
@@ -120,11 +191,6 @@ public sealed class AuthHttpMessageHandler : DelegatingHandler
             || path.Contains("/api/sync/changes", StringComparison.OrdinalIgnoreCase)
             || path.Contains("/api/sync/snapshot", StringComparison.OrdinalIgnoreCase))
             return canSync && isSyncing && method == HttpMethod.Get;
-
-        // Statistics APIs are used only by the explicitly scoped Sync workflow.
-        if (canSync && isSyncScope && method == HttpMethod.Get
-            && path.Contains("/api/stats/", StringComparison.OrdinalIgnoreCase))
-            return true;
 
         return false;
     }

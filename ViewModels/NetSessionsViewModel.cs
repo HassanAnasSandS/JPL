@@ -218,34 +218,6 @@ public partial class NetSessionsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SyncAsync(NetSessionListItem? session)
-    {
-        if (session is null || !session.NeedsSync)
-            return;
-
-        try
-        {
-            IsBusy = true;
-            ErrorMessage = null;
-            await _sync.FlushNetSessionAsync(session.Id).ConfigureAwait(true);
-            await LoadAsync().ConfigureAwait(true);
-            await Shell.Current.DisplayAlert("Sync", "Session synced.", "OK").ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = NetworkUi.IsNetworkFailure(ex)
-                ? "Offline — cannot sync right now."
-                : ex.Message;
-            if (NetworkUi.IsNetworkFailure(ex))
-                await NetworkUi.ShowOfflinePopupAsync(ex).ConfigureAwait(true);
-        }
-        finally
-        {
-            IsBusy = false;
-        }
-    }
-
-    [RelayCommand]
     private async Task DeleteAsync(NetSessionListItem? session)
     {
         if (!CanWrite || session is null)

@@ -145,37 +145,6 @@ public partial class TournamentsViewModel : ObservableObject
     }
 
     [RelayCommand]
-    private async Task SyncAsync(TournamentRow? row)
-    {
-        if (row is null || !CanWrite || !row.NeedsSync) return;
-        try
-        {
-            IsBusy = true;
-            ErrorMessage = null;
-            await _tournaments.EnsureReadyToSyncAsync(row.Id).ConfigureAwait(true);
-            await _sync.FlushTournamentAsync(row.Id).ConfigureAwait(true);
-            try { await _tournaments.GetAsync(row.Id).ConfigureAwait(true); }
-            catch { /* offline — local sync already attempted */ }
-            await LoadAsync().ConfigureAwait(true);
-            await Shell.Current.DisplayAlert(
-                "Sync",
-                "Tournament matches synced.",
-                "OK").ConfigureAwait(true);
-        }
-        catch (Exception ex)
-        {
-            ErrorMessage = NetworkUi.IsNetworkFailure(ex)
-                ? "Offline — cannot sync right now."
-                : ex.Message;
-            if (NetworkUi.IsNetworkFailure(ex))
-                await NetworkUi.ShowOfflinePopupAsync(ex).ConfigureAwait(true);
-            else
-                await Shell.Current.DisplayAlert("Sync failed", ex.Message, "OK").ConfigureAwait(true);
-        }
-        finally { IsBusy = false; }
-    }
-
-    [RelayCommand]
     private async Task DeleteAsync(TournamentRow? row)
     {
         if (row is null || !row.CanDelete) return;

@@ -281,6 +281,12 @@ public sealed partial class PlayerCareerSummary : ObservableObject
         ? 0
         : Math.Round(((Won + Tied * 0.5) / Matches) * 100, 1);
     public string MatchWinPctText => Matches == 0 ? "-" : MatchWinPct.ToString("0.#") + "%";
+    /// <summary>Completed matches with a recorded toss: the player's team won / lost the toss.</summary>
+    public int TossWon { get; set; }
+    public int TossLost { get; set; }
+    public int TossMatches => TossWon + TossLost;
+    public double TossWinPct => TossMatches == 0 ? 0 : Math.Round(TossWon * 100.0 / TossMatches, 1);
+    public string TossWinPctText => TossMatches == 0 ? "-" : TossWinPct.ToString("0.#") + "%";
     public int CaptainMatches { get; set; }
     public int CaptainWon { get; set; }
     public int CaptainLoss { get; set; }
@@ -294,6 +300,12 @@ public sealed partial class PlayerCareerSummary : ObservableObject
         ? 0
         : Math.Round(((CaptainWon + CaptainTied * 0.5) / CaptainMatches) * 100, 1);
     public string CaptainWinPctText => CaptainMatches == 0 ? "-" : CaptainWinPct.ToString("0.#") + "%";
+    /// <summary>Tosses won / lost while captaining.</summary>
+    public int CaptainTossWon { get; set; }
+    public int CaptainTossLost { get; set; }
+    public int CaptainTossMatches => CaptainTossWon + CaptainTossLost;
+    public double CaptainTossWinPct => CaptainTossMatches == 0 ? 0 : Math.Round(CaptainTossWon * 100.0 / CaptainTossMatches, 1);
+    public string CaptainTossWinPctText => CaptainTossMatches == 0 ? "-" : CaptainTossWinPct.ToString("0.#") + "%";
     public double CaptainNrr
     {
         get
@@ -606,6 +618,12 @@ public sealed class TeamCareerSummary
         ? 0
         : Math.Round(((Won + Tied * 0.5) / Played) * 100, 1);
     public string WinPctText => Played == 0 ? "-" : WinPct.ToString("0.#") + "%";
+    /// <summary>Tosses won / lost by the team (completed matches with a recorded toss).</summary>
+    public int TossWon { get; set; }
+    public int TossLost { get; set; }
+    public int TossMatches => TossWon + TossLost;
+    public double TossWinPct => TossMatches == 0 ? 0 : Math.Round(TossWon * 100.0 / TossMatches, 1);
+    public string TossWinPctText => TossMatches == 0 ? "-" : TossWinPct.ToString("0.#") + "%";
     public double Nrr
     {
         get

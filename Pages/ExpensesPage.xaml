@@ -1,61 +1,111 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:jpl="clr-namespace:JPL"
              xmlns:vm="clr-namespace:JPL.ViewModels"
+             xmlns:svc="clr-namespace:JPL.Services"
              xmlns:ctrl="clr-namespace:JPL.Controls"
              x:Class="JPL.Pages.ExpensesPage"
              x:Name="ThisPage"
              x:DataType="vm:ExpensesViewModel"
-             Title="Expenses" HideSoftInputOnTapped="True">
-    <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="14" RowSpacing="10">
+             Title="Expenses"
+             HideSoftInputOnTapped="True">
+    <Grid RowDefinitions="Auto,*,Auto" Padding="{OnIdiom Phone=12, Default=20}" RowSpacing="12">
         <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-            <VerticalStackLayout VerticalOptions="Center" Spacing="2">
-                <Label Text="Expenses" FontSize="22" FontAttributes="Bold" TextColor="{StaticResource Primary}" />
-                
-            </VerticalStackLayout>
-            <Button Grid.Column="1" Text="+ Add" Style="{StaticResource GoldButton}" Padding="16,10" IsVisible="{Binding CanWrite}" Command="{Binding AddCommand}" />
+            <SearchBar Placeholder="Search expense or purchaser" Text="{Binding NameFilter}" VerticalOptions="Center" />
+            <Button Grid.Column="1"
+                    Text="+ Add"
+                    Style="{StaticResource GoldButton}"
+                    HeightRequest="48"
+                    VerticalOptions="Center"
+                    IsVisible="{Binding CanWrite}"
+                    Command="{Binding AddCommand}" />
         </Grid>
-        <ctrl:FilterDrawer Grid.Row="1" HasActiveFilters="{Binding HasFilter}" ClearCommand="{Binding ClearFilterCommand}">
-            <SearchBar Placeholder="Filter expense or purchaser" Text="{Binding NameFilter}" CancelButtonColor="{StaticResource Primary}" />
-        </ctrl:FilterDrawer>
-        <RefreshView Grid.Row="2" IsRefreshing="{Binding IsBusy}" Command="{Binding LoadCommand}">
-            <CollectionView ItemsSource="{Binding Items}" RemainingItemsThreshold="3" RemainingItemsThresholdReached="OnLoadMore">
-                <CollectionView.EmptyView><Label Text="No expenses recorded yet" HorizontalTextAlignment="Center" TextColor="{StaticResource TextSecondary}" Margin="18" /></CollectionView.EmptyView>
+        <ctrl:PullRefreshView Grid.Row="1" VerticalOptions="Fill" Busy="{Binding IsBusy}" LoadCommand="{Binding LoadCommand}">
+            <CollectionView ItemsSource="{Binding Items}"
+                            SelectionMode="None"
+                            VerticalOptions="Fill"
+                            RemainingItemsThreshold="3"
+                            RemainingItemsThresholdReached="OnLoadMore">
+                <CollectionView.EmptyView>
+                    <ctrl:EmptyState Glyph="expenses"
+                                     Title="No expenses recorded yet"
+                                     Hint="Add what was bought, who paid and who still owes." />
+                </CollectionView.EmptyView>
+                <CollectionView.ItemsLayout>
+                    <LinearItemsLayout Orientation="Vertical" ItemSpacing="10" />
+                </CollectionView.ItemsLayout>
                 <CollectionView.ItemTemplate>
                     <DataTemplate x:DataType="vm:ExpenseRow">
-                        <Border Style="{StaticResource CardBorder}" Margin="0,0,0,10" Padding="14">
-                            <VerticalStackLayout Spacing="7">
-                                <Grid ColumnDefinitions="*,Auto">
-                                    <VerticalStackLayout Spacing="2">
-                                        <Label Text="{Binding Name}" FontAttributes="Bold" FontSize="16" TextColor="{StaticResource Primary}" />
-                                        <Label Text="{Binding PurchasedByLine}" Style="{StaticResource MutedLabel}" FontSize="12" />
-                                    </VerticalStackLayout>
-                                    <VerticalStackLayout Grid.Column="1" HorizontalOptions="End" Spacing="1">
-                                        <Label Text="{Binding AmountText}" FontAttributes="Bold" FontSize="18" TextColor="{StaticResource Secondary}" HorizontalTextAlignment="End" />
-                                        <Label Text="total" FontSize="10" TextColor="{StaticResource TextSecondary}" HorizontalTextAlignment="End" />
-                                    </VerticalStackLayout>
-                                </Grid>
-                                <Grid ColumnDefinitions="*,*,*" ColumnSpacing="4">
-                                    <VerticalStackLayout Spacing="1"><Label Text="Paid" FontSize="10" TextColor="{StaticResource TextSecondary}" /><Label Text="{Binding ContributedText}" FontAttributes="Bold" TextColor="{StaticResource Success}" /></VerticalStackLayout>
-                                    <VerticalStackLayout Grid.Column="1" Spacing="1"><Label Text="Remaining" FontSize="10" TextColor="{StaticResource TextSecondary}" /><Label Text="{Binding OutstandingText}" FontAttributes="Bold" TextColor="{StaticResource Danger}" /></VerticalStackLayout>
-                                    <VerticalStackLayout Grid.Column="2" Spacing="1" HorizontalOptions="End"><Label Text="Date" FontSize="10" TextColor="{StaticResource TextSecondary}" /><Label Text="{Binding DateText}" /></VerticalStackLayout>
-                                </Grid>
-                                <Label Text="{Binding ContributorsLine}" FontSize="12" Style="{StaticResource MutedLabel}" />
-                                <Label Text="{Binding OwnerLine}" FontSize="11" TextColor="{StaticResource Primary}" />
-                                <HorizontalStackLayout Spacing="8">
-                                    <Button Text="View" Padding="12,6" FontSize="12" BackgroundColor="#E8EEF5" TextColor="{StaticResource Primary}" Clicked="OnViewClicked" CommandParameter="{Binding .}" />
-                                    <Button Text="Edit" Padding="12,6" FontSize="12" Style="{StaticResource GoldButton}" IsVisible="{Binding CanEdit}" Clicked="OnEditClicked" CommandParameter="{Binding .}" />
-                                    <Button Text="Delete" Padding="12,6" FontSize="12" Style="{StaticResource DangerButton}" IsVisible="{Binding CanEdit}" Clicked="OnDeleteClicked" CommandParameter="{Binding .}" />
+                        <Border Style="{StaticResource CardBorder}" Padding="{OnIdiom Phone=14, Default=16}">
+                            <Grid RowDefinitions="Auto,Auto" ColumnDefinitions="*,Auto,Auto" RowSpacing="{OnIdiom Phone=12, Default=0}" ColumnSpacing="14">
+                                <VerticalStackLayout Grid.Column="0" Spacing="3" VerticalOptions="Center">
+                                    <Label Text="{Binding Name}" Style="{StaticResource CardTitle}" />
+                                    <Label Text="{Binding PurchasedByLine}" Style="{StaticResource MutedLabel}" />
+                                    <Grid ColumnDefinitions="*,*,*"
+                                          ColumnSpacing="12"
+                                          Margin="0,6,0,2"
+                                          MaximumWidthRequest="420"
+                                          HorizontalOptions="Fill">
+                                        <VerticalStackLayout Grid.Column="0" Spacing="1">
+                                            <Label Text="Total" Style="{StaticResource CaptionLabel}" />
+                                            <Label Text="{Binding AmountText}"
+                                                   Style="{StaticResource ValueLabel}"
+                                                   TextColor="{StaticResource TextPrimary}" />
+                                        </VerticalStackLayout>
+                                        <VerticalStackLayout Grid.Column="1" Spacing="1">
+                                            <Label Text="Paid" Style="{StaticResource CaptionLabel}" />
+                                            <Label Text="{Binding ContributedText}"
+                                                   Style="{StaticResource ValueLabel}"
+                                                   TextColor="{StaticResource Success}" />
+                                        </VerticalStackLayout>
+                                        <VerticalStackLayout Grid.Column="2" Spacing="1">
+                                            <Label Text="Due" Style="{StaticResource CaptionLabel}" />
+                                            <Label Text="{Binding OutstandingText}"
+                                                   Style="{StaticResource ValueLabel}"
+                                                   TextColor="{StaticResource Danger}" />
+                                        </VerticalStackLayout>
+                                    </Grid>
+                                    <Label Text="{Binding ContributorsLine}" Style="{StaticResource CaptionLabel}" />
+                                    <Label Text="{Binding OwnerLine}" Style="{StaticResource CaptionLabel}" />
+                                </VerticalStackLayout>
+                                <Border Grid.Column="1" Style="{StaticResource Badge}">
+                                    <Label Text="{Binding DateText}"
+                                           Style="{StaticResource BadgeLabel}"
+                                           TextColor="{StaticResource TextSecondary}" />
+                                </Border>
+                                <HorizontalStackLayout Grid.Row="{OnIdiom Phone=1, Default=0}"
+                                                       Grid.Column="{OnIdiom Phone=0, Default=2}"
+                                                       Grid.ColumnSpan="{OnIdiom Phone=3, Default=1}"
+                                                       Spacing="8"
+                                                       VerticalOptions="Center">
+                                    <Button Text="View"
+                                            Style="{StaticResource ActionButton}"
+                                            VerticalOptions="Center"
+                                            Clicked="OnViewClicked"
+                                            CommandParameter="{Binding .}" />
+                                    <Button Text="Edit"
+                                            Style="{StaticResource TonalButton}"
+                                            VerticalOptions="Center"
+                                            IsVisible="{Binding CanEdit}"
+                                            Clicked="OnEditClicked"
+                                            CommandParameter="{Binding .}" />
+                                    <Button Text="Delete"
+                                            Style="{StaticResource DangerSoftButton}"
+                                            VerticalOptions="Center"
+                                            IsVisible="{Binding CanEdit}"
+                                            Clicked="OnDeleteClicked"
+                                            CommandParameter="{Binding .}" />
                                 </HorizontalStackLayout>
-                            </VerticalStackLayout>
+                            </Grid>
                         </Border>
                     </DataTemplate>
                 </CollectionView.ItemTemplate>
             </CollectionView>
-        </RefreshView>
-        <VerticalStackLayout Grid.Row="3" Spacing="4">
-            <ActivityIndicator IsRunning="{Binding IsLoadingMore}" IsVisible="{Binding IsLoadingMore}" Color="{StaticResource Secondary}" />
-            <Label Text="{Binding ErrorMessage}" TextColor="{StaticResource Danger}" FontSize="12" />
+        </ctrl:PullRefreshView>
+        <VerticalStackLayout Grid.Row="2" Spacing="4">
+            <ActivityIndicator IsRunning="{Binding IsLoadingMore}" IsVisible="{Binding IsLoadingMore}" />
+            <Label Text="{Binding ErrorMessage}" Style="{StaticResource ErrorLabel}" />
         </VerticalStackLayout>
     </Grid>
 </ContentPage>

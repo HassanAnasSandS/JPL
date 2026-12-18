@@ -92,11 +92,19 @@ public partial class StrengthMeterViewModel : ObservableObject
     [ObservableProperty] private string resultDetail = string.Empty;
     [ObservableProperty] private StrengthPlayerPick? listACaptain;
     [ObservableProperty] private StrengthPlayerPick? listBCaptain;
+    /// <summary>Rate players / teams only on matches inside From–To (inclusive days).</summary>
+    [ObservableProperty] private bool filterByDate;
+    [ObservableProperty] private DateTime fromDate = DateTime.Today.AddMonths(-1);
+    [ObservableProperty] private DateTime toDate = DateTime.Today;
+    private bool _suppressDateReload;
 
     public bool IsPlayersMode => !IsTeamMode;
     public bool IsPlayerSides => IsPlayersMode && !IsPlayerIndividuals;
     public bool HasError => !string.IsNullOrWhiteSpace(ErrorMessage);
-    public bool HasActiveFilters => FormatFilter.HasSelection || EventScope.HasSelection;
+    public bool HasActiveFilters => FormatFilter.HasSelection || EventScope.HasSelection || FilterByDate;
+    public string DateRangeSummary => FilterByDate
+        ? $"{FromDate:dd MMM yyyy} – {ToDate:dd MMM yyyy}"
+        : "All dates";
     public int SelectedTeamCount => TeamPicks.Count(t => t.IsSelected);
     public string SelectedTeamsSummary => SelectedTeamCount == 0
         ? "Select 2 or more teams"
@@ -176,6 +184,53 @@ public partial class StrengthMeterViewModel : ObservableObject
     partial void OnPlayerFilterChanged(string value)
         => ApplyPlayerFilter();
 
+    partial void OnFilterByDateChanged(bool value)
+    {
+        OnPropertyChanged(nameof(HasActiveFilters));
+        OnPropertyChanged(nameof(DateRangeSummary));
+        ReloadForDateChange();
+    }
+
+    partial void OnFromDateChanged(DateTime value)
+    {
+        OnPropertyChanged(nameof(DateRangeSummary));
+        if (FilterByDate)
+            ReloadForDateChange();
+    }
+
+    partial void OnToDateChanged(DateTime value)
+    {
+        OnPropertyChanged(nameof(DateRangeSummary));
+        if (FilterByDate)
+            ReloadForDateChange();
+    }
+
+    private void ReloadForDateChange()
+    {
+        if (_suppressDateReload)
+            return;
+        ClearResult();
+        _ = LoadAsync();
+    }
+
+    /// <summary>Selected range as the stats API expects it: [from, to + 1 day).</summary>
+    private bool TryDateRange(out DateTime? from, out DateTime? toExclusive, out string? error)
+    {
+        from = null;
+        toExclusive = null;
+        error = null;
+        if (!FilterByDate)
+            return true;
+        if (FromDate.Date > ToDate.Date)
+        {
+            error = "From date must be on or before To date.";
+            return false;
+        }
+        from = FromDate.Date;
+        toExclusive = ToDate.Date.AddDays(1);
+        return true;
+    }
+
     [RelayCommand]
     private void UseTeamMode() => IsTeamMode = true;
 
@@ -197,6 +252,11 @@ public partial class StrengthMeterViewModel : ObservableObject
             ErrorMessage = null;
             await FormatFilter.EnsureLoadedAsync().ConfigureAwait(true);
             await EventScope.EnsureLoadedAsync().ConfigureAwait(true);
+            if (!TryDateRange(out var fromUtc, out var toExclusiveUtc, out var dateError))
+            {
+                ErrorMessage = dateError;
+                return;
+            }
 
             var keepA = ListA.Select(p => p.Id).ToHashSet();
             var keepB = ListB.Select(p => p.Id).ToHashSet();
@@ -208,6 +268,8 @@ public partial class StrengthMeterViewModel : ObservableObject
             var teamsTask = _teams.GetActiveAsync();
             var playersTask = _players.GetActiveAsync();
             var boardTask = _stats.GetLeaderboardAsync(
+                fromUtc: fromUtc,
+                toExclusiveUtc: toExclusiveUtc,
                 formatIds: FormatFilter.SelectedIds,
                 tournamentIds: EventScope.TournamentIds,
                 seriesIds: EventScope.SeriesIds,
@@ -563,6 +625,17 @@ public partial class StrengthMeterViewModel : ObservableObject
     {
         FormatFilter.ClearSelection();
         EventScope.Clear();
+        _suppressDateReload = true;
+        try
+        {
+            FilterByDate = false;
+            FromDate = DateTime.Today.AddMonths(-1);
+            ToDate = DateTime.Today;
+        }
+        finally
+        {
+            _suppressDateReload = false;
+        }
         OnPropertyChanged(nameof(HasActiveFilters));
         ClearResult();
         await LoadAsync().ConfigureAwait(true);

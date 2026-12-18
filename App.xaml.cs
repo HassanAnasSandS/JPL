@@ -18,12 +18,21 @@ public partial class App : Application
         IAppStartupStatus startup)
     {
         InitializeComponent();
+        Theme.Palette.Apply(this);
         CrashGuard.Install();
         PageAppearing += (_, page) => AppBusy.AttachToPage(page);
         _services = services;
         _auth = auth;
         _navigator = navigator;
         _startup = startup;
+
+        // League subscription changed (e.g. grace → read-only, or renewed): tell the user now.
+        LeagueSubscriptionState.Changed += _ => MainThread.BeginInvokeOnMainThread(async () =>
+        {
+            var league = _services.GetService(typeof(ILeagueContext)) as ILeagueContext;
+            if (league is not null)
+                await LeagueSubscriptionNotice.ShowIfNeededAsync(_auth, league).ConfigureAwait(true);
+        });
     }
 
     protected override Window CreateWindow(IActivationState? activationState)
@@ -49,6 +58,10 @@ public partial class App : Application
 #endif
         };
         _navigator.Attach(main);
+        // Automatic background Sync (League Admin home league only; manual Sync unchanged).
+        var autoSync = _services.GetRequiredService<IAutoSyncScheduler>();
+        autoSync.Start();
+        main.Resumed += (_, _) => autoSync.SetAppForeground(true);
 
         // Do not build AppShell here — that used to freeze the native splash logo
         // for several seconds with no spinner. Paint splash first, then continue.
@@ -89,6 +102,7 @@ public partial class App : Application
 
         main.Stopped += (_, _) =>
         {
+            autoSync.SetAppForeground(false);
             // Recents swipe kills the process after Stopped. Flush login to disk
             // here — never call the API (a 401 used to wipe the saved session).
             _auth.FlushPersistedSession();

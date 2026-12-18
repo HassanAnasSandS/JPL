@@ -36,9 +36,8 @@ public sealed class SearchablePicker : ContentView
         "Type to search",
         propertyChanged: (b, _, value) => ((SearchablePicker)b)._entry.Placeholder = value as string ?? string.Empty);
 
-    static readonly Color Gold = Color.FromArgb("#D4AF37");
-    static readonly Color Navy = Color.FromArgb("#0D1B2A");
-    static readonly Color ListBg = Color.FromArgb("#F4F7FB");
+    static readonly Color Navy = Theme.Palette.Get("TextPrimary");
+    static readonly Color ListBg = Theme.Palette.Get("CardBackground");
 
     readonly Label _title;
     readonly Entry _entry;
@@ -53,16 +52,15 @@ public sealed class SearchablePicker : ContentView
         _title = new Label
         {
             FontSize = 12,
-            FontAttributes = FontAttributes.Bold,
-            TextColor = Color.FromArgb("#5A6A7A"),
+            FontFamily = "OpenSansSemibold",
+            TextColor = Theme.Palette.Get("TextSecondary"),
             Margin = new Thickness(2, 0, 0, 2)
         };
 
         _entry = new Entry
         {
             Placeholder = "Type to search",
-            FontSize = 14,
-            BackgroundColor = Colors.Transparent
+            FontSize = 15
         };
         _entry.Focused += (_, _) => ShowList();
         _entry.TextChanged += OnTextChanged;
@@ -92,9 +90,9 @@ public sealed class SearchablePicker : ContentView
 
         var listBorder = new Border
         {
-            Stroke = Color.FromArgb("#D0D7E2"),
+            Stroke = Theme.Palette.Get("Outline"),
             StrokeThickness = 1,
-            StrokeShape = new RoundRectangle { CornerRadius = 10 },
+            StrokeShape = new RoundRectangle { CornerRadius = 12 },
             Padding = 0,
             Margin = new Thickness(0, 4, 0, 0),
             Content = _list

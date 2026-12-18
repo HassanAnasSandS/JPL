@@ -1,3 +1,4 @@
+using JPL.Services;
 using JPL.ViewModels;
 
 namespace JPL.Pages;
@@ -5,6 +6,7 @@ namespace JPL.Pages;
 public partial class RankingsPage : ContentPage
 {
     private readonly RankingsViewModel _vm;
+    private readonly RefreshGate _refresh = new();
 
     public RankingsPage(RankingsViewModel vm)
     {
@@ -15,6 +17,6 @@ public partial class RankingsPage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        PageSafe.Run(() => _vm.LoadCommand.ExecuteAsync(null));
+        PageSafe.Run(() => _refresh.RunIfStaleAsync(() => _vm.LoadCommand.ExecuteAsync(null), () => string.IsNullOrEmpty(_vm.ErrorMessage)));
     }
 }

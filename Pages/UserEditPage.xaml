@@ -11,7 +11,7 @@
     <ScrollView VerticalOptions="Fill"
                 VerticalScrollBarVisibility="Default"
                 HorizontalScrollBarVisibility="Never">
-        <VerticalStackLayout Padding="16" Spacing="14" VerticalOptions="Start">
+        <VerticalStackLayout Padding="{OnIdiom Phone=14, Default=24}" MaximumWidthRequest="640" Spacing="14" VerticalOptions="Start">
             <Border Style="{StaticResource CardBorder}">
                 <VerticalStackLayout Spacing="10">
                     <Label Text="Username *" Style="{StaticResource SectionLabel}" />
@@ -57,13 +57,13 @@
                             SelectedItem="{Binding SelectedLeague}"
                             IsEnabled="{Binding ShowLeaguePicker}" />
 
-                    <HorizontalStackLayout Spacing="10" jpl:ToggleOnTap.Enable="True">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="10" jpl:ToggleOnTap.Enable="True">
                         <Switch IsToggled="{Binding IsActive}" VerticalOptions="Center" />
-                        <Label Text="Active (can sign in). Deactive users are blocked from login."
+                        <Label Grid.Column="1" Text="Active (can sign in). Deactive users are blocked from login."
                                VerticalOptions="Center"
                                Style="{StaticResource BodyLabel}"
                                TextColor="{Binding StatusColor}" />
-                    </HorizontalStackLayout>
+                    </Grid>
                 </VerticalStackLayout>
             </Border>
 
@@ -71,8 +71,7 @@
                     Style="{StaticResource GoldButton}"
                     Command="{Binding SaveCommand}" />
             <ActivityIndicator IsRunning="{Binding IsBusy}"
-                               IsVisible="{Binding IsBusy}"
-                               Color="{StaticResource Secondary}" />
+                               IsVisible="{Binding IsBusy}" />
             <Label Text="{Binding ErrorMessage}"
                    TextColor="{StaticResource Danger}"
                    FontSize="12" />

@@ -1,3 +1,6 @@
+#if JPL_CLIENT
+using JPL.Domain;
+#endif
 using JPL.Api.Models;
 
 namespace JPL.Api.Services;

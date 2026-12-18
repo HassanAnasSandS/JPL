@@ -72,7 +72,11 @@ public partial class MatchScorecardViewModel : ObservableObject
     [ObservableProperty] private bool hasLiveStream;
     [ObservableProperty] private WebViewSource? streamSource;
     [ObservableProperty] private double streamHeight = 210;
-    [ObservableProperty] private bool showFullScorecard;
+    /// <summary>Who is in and this over; only while the match is being played.</summary>
+    [ObservableProperty] private bool showLivePanel;
+    /// <summary>The innings on screen (its tab).</summary>
+    [ObservableProperty] private int inningsIndex;
+    private string _inningsSignature = string.Empty;
     [ObservableProperty] private string currentInningsLine = string.Empty;
     [ObservableProperty] private string currentBatter = "—";
     [ObservableProperty] private string currentBowler = "—";
@@ -122,11 +126,9 @@ public partial class MatchScorecardViewModel : ObservableObject
     public bool ShowPlaceholder => !HasScorecard;
     public bool ShowIdlePlaceholder => !HasScorecard && !IsBusy;
     public bool HasCurrentInningsLine => !string.IsNullOrWhiteSpace(CurrentInningsLine);
-    public bool ShowMainScorecard => HasScorecard && !ShowFullScorecard && !IsLiveStreamOpen;
+    public bool ShowMainScorecard => HasScorecard && !IsLiveStreamOpen;
     public bool ShowLiveButton => HasLiveStream && ShowMainScorecard;
-    public bool ShowAnalyticsButton => HasScorecard && ShowMainScorecard;
     public bool ShowLiveOverlay => IsLiveStreamOpen && HasLiveStream;
-    public bool ShowDetailPane => ShowFullScorecard || ShowPlaceholder;
     public bool ShowShellNavBar => !ShowLiveOverlay;
     public bool ShowDetailScorecardModal => IsDetailScorecardModalOpen && IsLiveStreamOpen;
     public bool HasPlayerReport => PlayerReport is not null;
@@ -136,7 +138,14 @@ public partial class MatchScorecardViewModel : ObservableObject
                                         && string.IsNullOrWhiteSpace(PlayerPointsError);
     public bool ShowPlayerPointsError => !IsPlayerPointsBusy
                                          && !string.IsNullOrWhiteSpace(PlayerPointsError);
-    public string ScorecardTapHint => "Tap for full scorecard";
+    public bool HasResult => !string.IsNullOrWhiteSpace(ResultText) && ResultText is not ("LIVE" or "In progress");
+    public bool HasInningsTabs => Innings.Count > 1;
+    public IReadOnlyList<string> InningsLabels => InningsNames.From(Innings.Select(i => i.BattingTeamName));
+    public IReadOnlyList<InningsScorecardSection> VisibleInnings
+        => Innings.Count == 0 ? [] : [Innings[Math.Clamp(InningsIndex, 0, Innings.Count - 1)]];
+
+    partial void OnResultTextChanged(string value) => OnPropertyChanged(nameof(HasResult));
+    partial void OnInningsIndexChanged(int value) => OnPropertyChanged(nameof(VisibleInnings));
     public string LiveBannerText => BrandSlogans.LiveScore;
 
     public MatchScorecardViewModel(IMatchService matches, ILiveHubClient hub, ILeagueContext league, IOptions<ApiOptions> api)
@@ -163,21 +172,7 @@ public partial class MatchScorecardViewModel : ObservableObject
     {
         OnPropertyChanged(nameof(LiveBannerText));
         OnPropertyChanged(nameof(ShowLiveButton));
-        OnPropertyChanged(nameof(ShowAnalyticsButton));
         OnPropertyChanged(nameof(ShowLiveOverlay));
-    }
-
-    partial void OnShowFullScorecardChanged(bool value)
-    {
-        if (value && !IsLiveStreamOpen)
-            StopStreamPlayback();
-        OnPropertyChanged(nameof(ShowMainScorecard));
-        OnPropertyChanged(nameof(ShowLiveButton));
-        OnPropertyChanged(nameof(ShowAnalyticsButton));
-        OnPropertyChanged(nameof(ShowLiveOverlay));
-        OnPropertyChanged(nameof(ShowDetailPane));
-        OnPropertyChanged(nameof(ShowShellNavBar));
-        OnPropertyChanged(nameof(ShowDetailScorecardModal));
     }
 
     partial void OnIsLiveStreamOpenChanged(bool value)
@@ -186,7 +181,6 @@ public partial class MatchScorecardViewModel : ObservableObject
             IsDetailScorecardModalOpen = false;
         OnPropertyChanged(nameof(ShowMainScorecard));
         OnPropertyChanged(nameof(ShowLiveButton));
-        OnPropertyChanged(nameof(ShowAnalyticsButton));
         OnPropertyChanged(nameof(ShowLiveOverlay));
         OnPropertyChanged(nameof(ShowShellNavBar));
         OnPropertyChanged(nameof(ShowDetailScorecardModal));
@@ -217,8 +211,6 @@ public partial class MatchScorecardViewModel : ObservableObject
         OnPropertyChanged(nameof(ShowIdlePlaceholder));
         OnPropertyChanged(nameof(ShowMainScorecard));
         OnPropertyChanged(nameof(ShowLiveButton));
-        OnPropertyChanged(nameof(ShowAnalyticsButton));
-        OnPropertyChanged(nameof(ShowDetailPane));
     }
 
     partial void OnIsBusyChanged(bool value)
@@ -300,7 +292,6 @@ public partial class MatchScorecardViewModel : ObservableObject
     {
         if (!HasLiveStream)
             return;
-        ShowFullScorecard = false;
         EnsureStreamSource();
         IsLiveStreamOpen = true;
     }
@@ -324,12 +315,7 @@ public partial class MatchScorecardViewModel : ObservableObject
     private void OpenDetailScorecard()
     {
         if (IsLiveStreamOpen)
-        {
             IsDetailScorecardModalOpen = true;
-            return;
-        }
-
-        ShowFullScorecard = true;
     }
 
     [RelayCommand]
@@ -467,18 +453,6 @@ public partial class MatchScorecardViewModel : ObservableObject
         SelectedPlayerPoints = null;
     }
 
-    [RelayCommand]
-    private void ToggleDetailScorecard()
-    {
-        if (ShowFullScorecard)
-        {
-            ShowFullScorecard = false;
-            return;
-        }
-
-        OpenDetailScorecard();
-    }
-
     private async Task LoadCoreAsync(bool force, bool silent)
     {
         if (!Guid.TryParse(MatchId, out var id))
@@ -543,7 +517,8 @@ public partial class MatchScorecardViewModel : ObservableObject
             OnPropertyChanged(nameof(HasPlayerOfTheMatch));
             BindStream(card);
 
-            ReplaceInnings(card.Innings);
+            ReplaceInnings(id, card);
+            ShowLivePanel = !card.IsFinished && card.Innings.Count > 0;
             CurrentInningsLine = card.Innings.Count == 0
                 ? string.Empty
                 : $"{card.Innings[^1].HeaderText}  {card.Innings[^1].TotalText}";
@@ -629,11 +604,25 @@ public partial class MatchScorecardViewModel : ObservableObject
             : $"{root}/watch/{leagueId:D}/{matchId:D}?video=1";
     }
 
-    private void ReplaceInnings(IReadOnlyList<InningsScorecardSection> sections)
+    private void ReplaceInnings(Guid matchId, MatchFullScorecard card)
     {
+        // A live match is read every few seconds: leave the tables alone when nothing changed.
+        var signature = System.Text.Json.JsonSerializer.Serialize(card.Innings);
+        if (_loadedMatchId == matchId && signature == _inningsSignature && Innings.Count > 0)
+            return;
+        _inningsSignature = signature;
+
+        var first = Innings.Count == 0 || _loadedMatchId != matchId;
+        var grew = !first && card.Innings.Count > Innings.Count;
         Innings.Clear();
-        foreach (var inn in sections)
+        foreach (var inn in card.Innings)
             Innings.Add(inn);
+        // Live opens on the innings being played and follows a new one; a finished match starts at the first.
+        if (first || grew)
+            InningsIndex = card.IsFinished ? 0 : Math.Max(0, Innings.Count - 1);
+        OnPropertyChanged(nameof(HasInningsTabs));
+        OnPropertyChanged(nameof(InningsLabels));
+        OnPropertyChanged(nameof(VisibleInnings));
     }
 
     private async Task ApplyLivePanelAsync(Guid matchId, MatchFullScorecard card)
@@ -754,11 +743,12 @@ public partial class MatchScorecardViewModel : ObservableObject
 
     private void ReplaceThisOver(IEnumerable<OverBallMark>? marks)
     {
-        ThisOverBalls.Clear();
-        if (marks is null)
+        var chips = (marks ?? []).Select(OverBallChip.From).ToList();
+        if (chips.Select(c => (c.Text, c.Background)).SequenceEqual(ThisOverBalls.Select(c => (c.Text, c.Background))))
             return;
-        foreach (var mark in marks)
-            ThisOverBalls.Add(OverBallChip.From(mark));
+        ThisOverBalls.Clear();
+        foreach (var chip in chips)
+            ThisOverBalls.Add(chip);
     }
 
     private static (string Name, string Score) SplitNameScore(string line)
@@ -781,6 +771,16 @@ public partial class MatchScorecardViewModel : ObservableObject
             return "Unlimited";
         var parts = metaLine.Split('·', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
         return parts.Length > 1 ? parts[1] : "—";
+    }
+}
+
+/// <summary>Tab names for innings: the team, with "2nd" when it bats again.</summary>
+public static class InningsNames
+{
+    public static IReadOnlyList<string> From(IEnumerable<string> teams)
+    {
+        var seen = new HashSet<string>();
+        return teams.Select(t => seen.Add(t) ? t : $"{t}, 2nd").ToList();
     }
 }
 

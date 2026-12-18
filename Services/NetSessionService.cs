@@ -265,7 +265,7 @@ public sealed class NetSessionService : INetSessionService
             .ToList();
     }
 
-    private static async Task<Dictionary<Guid, NetSessionListItem>> BuildLocalListItemsAsync(
+    private async Task<Dictionary<Guid, NetSessionListItem>> BuildLocalListItemsAsync(
         JplDbContext db,
         List<NetSession> sessions,
         HashSet<Guid> pending,
@@ -310,7 +310,7 @@ public sealed class NetSessionService : INetSessionService
                 legal / 6,
                 legal % 6)
             {
-                AllowMutate = allow,
+                AllowMutate = allow && ScoringOwnership.IsOwner(s, _auth),
                 NeedsSync = pending.Contains(s.Id) && s.Status == NetSessionStatus.Completed,
                 IsLocal = true
             };
@@ -385,10 +385,12 @@ public sealed class NetSessionService : INetSessionService
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         // Materialize then sort — keeps list ordering consistent with merged API rows.
+        // Resume only a session this admin started on this device.
         var session = (await db.NetSessions.AsNoTracking()
                 .Where(s => s.Status == NetSessionStatus.Setup || s.Status == NetSessionStatus.InProgress)
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
+            .Where(s => ScoringOwnership.IsOwner(s, _auth))
             .OrderByDescending(s => s.Status == NetSessionStatus.InProgress)
             .ThenByDescending(s => s.UpdatedAtUtc)
             .FirstOrDefault();
@@ -422,6 +424,7 @@ public sealed class NetSessionService : INetSessionService
             Status = NetSessionStatus.Setup,
             PlayerRosterJson = NetRosterPayload.Serialize(roster)
         };
+        ScoringOwnership.Stamp(session, _auth);
         db.NetSessions.Add(session);
         await _live.EnqueueNetSessionAsync(db, session, ct).ConfigureAwait(false);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -438,6 +441,8 @@ public sealed class NetSessionService : INetSessionService
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var session = await db.NetSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Session not found.");
+        ScoringOwnership.EnsureOwner(session, _auth);
+        ScoringOwnership.Stamp(session, _auth);
 
         if (session.Status == NetSessionStatus.Completed)
             throw new InvalidOperationException("Completed sessions cannot be edited.");
@@ -470,6 +475,8 @@ public sealed class NetSessionService : INetSessionService
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var session = await db.NetSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Session not found.");
+        ScoringOwnership.EnsureOwner(session, _auth);
+        ScoringOwnership.Stamp(session, _auth);
 
         if (session.Status == NetSessionStatus.Completed)
             throw new InvalidOperationException("Session is already completed.");
@@ -534,6 +541,8 @@ public sealed class NetSessionService : INetSessionService
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var session = await db.NetSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Session not found.");
+        ScoringOwnership.EnsureOwner(session, _auth);
+        ScoringOwnership.Stamp(session, _auth);
 
         if (session.Status == NetSessionStatus.Completed)
             throw new InvalidOperationException("Completed sessions cannot be undone.");
@@ -929,6 +938,8 @@ public sealed class NetSessionService : INetSessionService
             .FirstOrDefaultAsync(s => s.Id == sessionId, ct)
             .ConfigureAwait(false)
             ?? throw new InvalidOperationException("Session not found.");
+        ScoringOwnership.EnsureOwner(session, _auth);
+        ScoringOwnership.Stamp(session, _auth);
 
         var deliveries = await db.NetDeliveries
             .Where(d => d.SessionId == sessionId)
@@ -953,6 +964,8 @@ public sealed class NetSessionService : INetSessionService
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var session = await db.NetSessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Session not found.");
+        ScoringOwnership.EnsureOwner(session, _auth);
+        ScoringOwnership.Stamp(session, _auth);
 
         if (session.Status == NetSessionStatus.Completed)
             throw new InvalidOperationException("Completed sessions cannot be deleted.");

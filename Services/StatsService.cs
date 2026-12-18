@@ -157,7 +157,7 @@ public interface IStatsService
 /// Statistics use server calculations while online and a per-league SQLite response cache offline.
 /// GetDuelAsync computes from local deliveries for live ScoringPage.
 /// </summary>
-public sealed class StatsService : IStatsService
+public sealed partial class StatsService : IStatsService
 {
     private readonly IApiClient _api;
     private readonly ISyncService _sync;
@@ -165,6 +165,8 @@ public sealed class StatsService : IStatsService
     private readonly ILeagueContext _league;
     private readonly IDbContextFactory<JplDbContext> _dbFactory;
     private readonly IMatchSquadCache _squadCache;
+    private readonly ITournamentService _tournaments;
+    private readonly ISeriesService _series;
 
     public StatsService(
         IApiClient api,
@@ -172,7 +174,9 @@ public sealed class StatsService : IStatsService
         IAuthService auth,
         ILeagueContext league,
         IDbContextFactory<JplDbContext> dbFactory,
-        IMatchSquadCache squadCache)
+        IMatchSquadCache squadCache,
+        ITournamentService tournaments,
+        ISeriesService series)
     {
         _api = api;
         _sync = sync;
@@ -180,10 +184,15 @@ public sealed class StatsService : IStatsService
         _league = league;
         _dbFactory = dbFactory;
         _squadCache = squadCache;
+        _tournaments = tournaments;
+        _series = series;
     }
 
     public async Task<StatsFilterOptionsDto> GetFilterOptionsAsync(CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalFilterOptionsAsync(ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetFilterOptionsAsync), new { },
             () => _api.GetStatsFilterOptionsAsync(ct), ct).ConfigureAwait(false);
@@ -255,7 +264,7 @@ public sealed class StatsService : IStatsService
         }
 
         var tournamentsQuery = db.Tournaments.AsNoTracking()
-            .Where(row => !row.IsDeleted && row.Status == TournamentStatus.Completed);
+            .Where(row => !row.IsDeleted && row.Status != TournamentStatus.Draft);
         if (selectedFormats is not null)
             tournamentsQuery = tournamentsQuery.Where(row => row.FormatId != null && selectedFormats.Contains(row.FormatId.Value));
         if (selectedTournaments is not null)
@@ -267,6 +276,20 @@ public sealed class StatsService : IStatsService
             tournamentsQuery = tournamentsQuery.Where(row => tournamentIdsInScope.Contains(row.Id));
         }
         var tournaments = await tournamentsQuery.ToListAsync(ct).ConfigureAwait(false);
+        // Finished on this device but not synced: winner and awards come from the local balls.
+        foreach (var row in tournaments.Where(row =>
+                     row.Status != TournamentStatus.Completed || row.PlayerOfTheTournamentPlayerId is null))
+        {
+            if (await _tournaments.GetAsync(row.Id, ct).ConfigureAwait(false) is not { Status: 3 } detail)
+                continue;
+            row.Status = TournamentStatus.Completed;
+            row.WinnerTeamId = detail.WinnerTeamId;
+            row.PlayerOfTheTournamentPlayerId = detail.PlayerOfTheTournamentPlayerId;
+            row.BestBatsmanPlayerId = detail.BestBatsmanPlayerId;
+            row.BestBowlerPlayerId = detail.BestBowlerPlayerId;
+            row.BestFielderPlayerId = detail.BestFielderPlayerId;
+        }
+        tournaments.RemoveAll(row => row.Status != TournamentStatus.Completed);
 
         var tournamentWinnerIds = tournaments.Where(row => row.WinnerTeamId != null)
             .Select(row => row.WinnerTeamId!.Value).Distinct().ToArray();
@@ -290,7 +313,7 @@ public sealed class StatsService : IStatsService
         }
 
         var seriesQuery = db.Series.AsNoTracking()
-            .Where(row => !row.IsDeleted && row.Status == SeriesStatus.Completed);
+            .Where(row => !row.IsDeleted && row.Status != SeriesStatus.Draft);
         if (selectedFormats is not null)
             seriesQuery = seriesQuery.Where(row => row.FormatId != null && selectedFormats.Contains(row.FormatId.Value));
         if (selectedSeries is not null)
@@ -302,6 +325,20 @@ public sealed class StatsService : IStatsService
             seriesQuery = seriesQuery.Where(row => seriesIdsInScope.Contains(row.Id));
         }
         var series = await seriesQuery.ToListAsync(ct).ConfigureAwait(false);
+        foreach (var row in series.Where(row =>
+                     row.Status != SeriesStatus.Completed || row.PlayerOfTheSeriesPlayerId is null))
+        {
+            if (await _series.GetAsync(row.Id, ct).ConfigureAwait(false) is not { Status: 3 } detail)
+                continue;
+            row.Status = SeriesStatus.Completed;
+            row.WinnerTeamId = detail.WinnerTeamId;
+            row.IsTied = detail.IsTied;
+            row.PlayerOfTheSeriesPlayerId = detail.PlayerOfTheSeriesPlayerId;
+            row.BestBatsmanPlayerId = detail.BestBatsmanPlayerId;
+            row.BestBowlerPlayerId = detail.BestBowlerPlayerId;
+            row.BestFielderPlayerId = detail.BestFielderPlayerId;
+        }
+        series.RemoveAll(row => row.Status != SeriesStatus.Completed);
 
         var seriesWinnerIds = series.Where(row => row.WinnerTeamId != null && !row.IsTied)
             .Select(row => row.WinnerTeamId!.Value).Distinct().ToArray();
@@ -385,6 +422,9 @@ public sealed class StatsService : IStatsService
         bool asPlayer = false,
         CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalLeaderboardAsync(fromUtc, toExclusiveUtc, venueId, source, formatIds, tournamentIds, seriesIds, matchIds, attendanceFromDebut, asCaptain, captainPlayerId, captainOpponentSide, asPlayer, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetLeaderboardAsync), new
         {
@@ -416,6 +456,9 @@ public sealed class StatsService : IStatsService
         bool asPlayer = false,
         CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalLeaderboardPageAsync(skip, q, sort, ascending, fromUtc, toExclusiveUtc, venueId, source, formatIds, tournamentIds, seriesIds, matchIds, attendanceFromDebut, asCaptain, captainPlayerId, captainOpponentSide, asPlayer, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         var request = new
         {
@@ -453,6 +496,9 @@ public sealed class StatsService : IStatsService
         IReadOnlyList<Guid>? matchIds = null,
         CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalTeamLeaderboardAsync(fromUtc, toExclusiveUtc, venueId, formatIds, tournamentIds, seriesIds, matchIds, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetTeamLeaderboardAsync), new
         {
@@ -476,6 +522,9 @@ public sealed class StatsService : IStatsService
         IReadOnlyList<Guid>? matchIds = null,
         CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalTeamLeaderboardPageAsync(skip, q, sort, ascending, fromUtc, toExclusiveUtc, venueId, formatIds, tournamentIds, seriesIds, matchIds, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         var request = new
         {
@@ -509,6 +558,9 @@ public sealed class StatsService : IStatsService
         IReadOnlyList<Guid>? matchIds = null,
         CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalTeamVsAsync(teamId, fromUtc, toExclusiveUtc, venueId, formatIds, tournamentIds, seriesIds, matchIds, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetTeamVsAsync), new
         {
@@ -520,6 +572,9 @@ public sealed class StatsService : IStatsService
 
     public async Task<PlayerCareerSummary?> GetCareerAsync(Guid playerId, string source = "matches", CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalCareerAsync(playerId, source, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetCareerAsync), new { playerId, source },
             () => _api.GetPlayerCareerAsync(playerId, source, ct), ct).ConfigureAwait(false);
@@ -528,6 +583,9 @@ public sealed class StatsService : IStatsService
     public async Task<ApiPagedResult<NetSessionAwardsRow>> GetNetSessionAwardsPageAsync(
         int skip, string? query = null, CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalNetSessionAwardsPageAsync(skip, query, ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetNetSessionAwardsPageAsync), new { skip, query },
             () => _api.GetNetSessionAwardsPageAsync(skip, query, ct), ct).ConfigureAwait(false);
     }
@@ -728,6 +786,9 @@ public sealed class StatsService : IStatsService
 
     public async Task<IReadOnlyList<ConfrontationStat>> GetBattingVsBowlersAsync(Guid batterId, string source = "matches", CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalBattingVsBowlersAsync(batterId, source, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetBattingVsBowlersAsync), new { batterId, source },
             () => _api.GetBattingVsBowlersAsync(batterId, source, ct), ct).ConfigureAwait(false);
@@ -735,6 +796,9 @@ public sealed class StatsService : IStatsService
 
     public async Task<IReadOnlyList<ConfrontationStat>> GetBowlingVsBattersAsync(Guid bowlerId, string source = "matches", CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalBowlingVsBattersAsync(bowlerId, source, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetBowlingVsBattersAsync), new { bowlerId, source },
             () => _api.GetBowlingVsBattersAsync(bowlerId, source, ct), ct).ConfigureAwait(false);
@@ -742,6 +806,9 @@ public sealed class StatsService : IStatsService
 
     public async Task<IReadOnlyList<FieldingVsStat>> GetFieldingVsAsync(Guid fielderId, string source = "matches", CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalFieldingVsAsync(fielderId, source, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetFieldingVsAsync), new { fielderId, source },
             () => _api.GetFieldingVsAsync(fielderId, source, ct), ct).ConfigureAwait(false);
@@ -749,6 +816,9 @@ public sealed class StatsService : IStatsService
 
     public async Task<IReadOnlyList<CaptainVsStat>> GetCaptainVsAsync(Guid playerId, CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalCaptainVsAsync(playerId, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetCaptainVsAsync), new { playerId },
             () => _api.GetCaptainVsAsync(playerId, ct), ct).ConfigureAwait(false);
@@ -756,6 +826,9 @@ public sealed class StatsService : IStatsService
 
     public async Task<IReadOnlyList<PartnershipStat>> GetPartnershipsAsync(Guid playerId, CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalPartnershipsAsync(playerId, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetPartnershipsAsync), new { playerId },
             () => _api.GetPartnershipsAsync(playerId, ct), ct).ConfigureAwait(false);
@@ -773,6 +846,9 @@ public sealed class StatsService : IStatsService
         IReadOnlyList<Guid>? matchIds = null,
         CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalPartnershipMatchesAsync(playerId, partnerId, fromUtc, toExclusiveUtc, venueId, formatIds, tournamentIds, seriesIds, matchIds, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetPartnershipMatchesAsync), new
         {
@@ -793,6 +869,9 @@ public sealed class StatsService : IStatsService
         IReadOnlyList<Guid>? matchIds = null,
         CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalPartnershipLeaderboardAsync(query, fromUtc, toExclusiveUtc, venueId, formatIds, tournamentIds, seriesIds, matchIds, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetPartnershipLeaderboardAsync), new
         {
@@ -816,6 +895,9 @@ public sealed class StatsService : IStatsService
         IReadOnlyList<Guid>? matchIds = null,
         CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalPartnershipLeaderboardPageAsync(skip, query, sort, ascending, fromUtc, toExclusiveUtc, venueId, formatIds, tournamentIds, seriesIds, matchIds, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         var request = new
         {
@@ -850,6 +932,9 @@ public sealed class StatsService : IStatsService
         IReadOnlyList<Guid>? matchIds = null,
         CancellationToken ct = default)
     {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalRankingsAsync(fromUtc, toExclusiveUtc, formatIds, tournamentIds, seriesIds, matchIds, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
         return await GetCachedOrFetchAsync(nameof(GetRankingsAsync), new
         {

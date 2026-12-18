@@ -30,6 +30,11 @@ public sealed class LeagueContext : ILeagueContext
             return;
         }
 
+        if (CurrentLeagueId != leagueId)
+        {
+            DataFreshness.Bump();
+            LiveMasterNames.ClearCache(); // player/team names belong to one league
+        }
         CurrentLeagueId = leagueId;
         if (!string.IsNullOrWhiteSpace(name))
             CurrentLeagueName = name.Trim();
@@ -41,6 +46,8 @@ public sealed class LeagueContext : ILeagueContext
 
     public void Clear()
     {
+        DataFreshness.Bump();
+        LiveMasterNames.ClearCache();
         CurrentLeagueId = null;
         CurrentLeagueName = null;
         Preferences.Default.Remove(LeagueIdKey);

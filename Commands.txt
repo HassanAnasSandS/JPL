@@ -9,11 +9,6 @@ dotnet publish "E:\JPL\JPL.Api\JPL.Api.csproj" -c Release -o "E:\JPL\bin\APIs"
 
 -----
 
-Ground APIs
-
-
------
-
 Android
 
 dotnet build "E:\JPL\JPL.csproj" -f net9.0-android -c Release

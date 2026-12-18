@@ -20,7 +20,8 @@ public sealed record AuctionListItem(
     string ModeLabel,
     bool CanEditSetup,
     bool CanEnterAsCaptain,
-    bool CanDelete);
+    bool CanDelete,
+    bool CanComplete = false);
 
 public sealed record AuctionAccess(
     bool IsCreator,
@@ -229,6 +230,8 @@ public interface IAuctionService
     Task<Auction> CreateAsync(AuctionDraft draft, CancellationToken ct = default);
     Task<Auction> UpdateAsync(Guid id, AuctionDraft draft, CancellationToken ct = default);
     Task SoftDeleteAsync(Guid id, CancellationToken ct = default);
+    /// <summary>Creator marks it finished; unsold players stay unsold. Undo last pick reopens it.</summary>
+    Task MarkCompleteAsync(Guid id, CancellationToken ct = default);
     Task<AuctionDetail> ClaimCaptainByCodeAsync(Guid auctionId, string code, CancellationToken ct = default);
     Task<AuctionDetail> OpenRoundAsync(Guid auctionId, Guid playerId, bool asBlind, CancellationToken ct = default);
     Task<AuctionDetail> PlaceBidAsync(Guid auctionId, Guid captainPlayerId, int amount, bool useJoker, CancellationToken ct = default);
@@ -245,6 +248,7 @@ public sealed class AuctionService : IAuctionService
     private const string DevicePrefKey = "jpl.auction.deviceId";
     private const string LocalFileName = "jpl-auctions-local.json";
     private const int NotesMax = 500;
+    private const string CompletedMarker = "DONE";
     private const int TeamNameMax = 40;
     private const int AccessCodeMin = 4;
     private const int AccessCodeMax = 12;
@@ -257,23 +261,17 @@ public sealed class AuctionService : IAuctionService
     private readonly IApiClient _api;
     private readonly ILeagueContext _league;
     private readonly IDbContextFactory<JplDbContext> _dbFactory;
-    private readonly IOutboxWriter _outbox;
-    private readonly ISyncTrigger _syncTrigger;
 
     public AuctionService(
         IAuthService auth,
         IApiClient api,
         ILeagueContext league,
-        IDbContextFactory<JplDbContext> dbFactory,
-        IOutboxWriter outbox,
-        ISyncTrigger syncTrigger)
+        IDbContextFactory<JplDbContext> dbFactory)
     {
         _auth = auth;
         _api = api;
         _league = league;
         _dbFactory = dbFactory;
-        _outbox = outbox;
-        _syncTrigger = syncTrigger;
     }
 
     public async Task<IReadOnlyList<AuctionListItem>> GetAllAsync(CancellationToken ct = default)
@@ -330,7 +328,11 @@ public sealed class AuctionService : IAuctionService
         return entity;
     }
 
-    public async Task<Auction> UpdateAsync(Guid id, AuctionDraft draft, CancellationToken ct = default)
+    /// <summary>Retried on a version conflict (another device saved first).</summary>
+    public Task<Auction> UpdateAsync(Guid id, AuctionDraft draft, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => UpdateCoreAsync(id, draft, ct));
+
+    private async Task<Auction> UpdateCoreAsync(Guid id, AuctionDraft draft, CancellationToken ct)
     {
         _auth.EnsureCanWrite();
         var existing = await LoadEntityAsync(id, ct).ConfigureAwait(false)
@@ -417,6 +419,8 @@ public sealed class AuctionService : IAuctionService
         _auth.EnsureCanWrite();
         var existing = await LoadEntityAsync(id, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Auction/Drafting not found.");
+        if (AuctionRules.IsComplete(existing))
+            throw new InvalidOperationException("A completed Auction/Drafting cannot be deleted.");
         if (!AccessFor(existing).CanDelete)
             throw new InvalidOperationException("Only the creator admin can delete this Auction/Drafting.");
 
@@ -430,8 +434,13 @@ public sealed class AuctionService : IAuctionService
         await DeletePersistedEntityAsync(id, ct).ConfigureAwait(false);
     }
 
-    public async Task<AuctionDetail> ClaimCaptainByCodeAsync(
+    /// <summary>Retried on a version conflict (another device saved first).</summary>
+    public Task<AuctionDetail> ClaimCaptainByCodeAsync(
         Guid auctionId, string code, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => ClaimCaptainByCodeCoreAsync(auctionId, code, ct));
+
+    private async Task<AuctionDetail> ClaimCaptainByCodeCoreAsync(
+        Guid auctionId, string code, CancellationToken ct)
     {
         var session = RequireSession();
         var entity = await LoadEntityAsync(auctionId, ct).ConfigureAwait(false)
@@ -487,7 +496,11 @@ public sealed class AuctionService : IAuctionService
         return ToDetail(entity, names);
     }
 
-    public async Task<AuctionDetail> OpenRoundAsync(Guid auctionId, Guid playerId, bool asBlind, CancellationToken ct = default)
+    /// <summary>Retried on a version conflict (another device saved first).</summary>
+    public Task<AuctionDetail> OpenRoundAsync(Guid auctionId, Guid playerId, bool asBlind, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => OpenRoundCoreAsync(auctionId, playerId, asBlind, ct));
+
+    private async Task<AuctionDetail> OpenRoundCoreAsync(Guid auctionId, Guid playerId, bool asBlind, CancellationToken ct)
     {
         var entity = await LoadEntityAsync(auctionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Auction/Drafting not found.");
@@ -547,8 +560,13 @@ public sealed class AuctionService : IAuctionService
         return await PersistDetailAsync(entity, ct).ConfigureAwait(false);
     }
 
-    public async Task<AuctionDetail> PlaceBidAsync(
+    /// <summary>Retried on a version conflict (another device saved first).</summary>
+    public Task<AuctionDetail> PlaceBidAsync(
         Guid auctionId, Guid captainPlayerId, int amount, bool useJoker, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => PlaceBidCoreAsync(auctionId, captainPlayerId, amount, useJoker, ct));
+
+    private async Task<AuctionDetail> PlaceBidCoreAsync(
+        Guid auctionId, Guid captainPlayerId, int amount, bool useJoker, CancellationToken ct)
     {
         RequireSession();
         var entity = await LoadEntityAsync(auctionId, ct).ConfigureAwait(false)
@@ -597,7 +615,11 @@ public sealed class AuctionService : IAuctionService
         return await PersistDetailAsync(entity, ct).ConfigureAwait(false);
     }
 
-    public async Task<AuctionDetail> RevealBlindAsync(Guid auctionId, CancellationToken ct = default)
+    /// <summary>Retried on a version conflict (another device saved first).</summary>
+    public Task<AuctionDetail> RevealBlindAsync(Guid auctionId, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => RevealBlindCoreAsync(auctionId, ct));
+
+    private async Task<AuctionDetail> RevealBlindCoreAsync(Guid auctionId, CancellationToken ct)
     {
         _auth.EnsureCanWrite();
         var entity = await RequireCreatorAuction(auctionId, ct).ConfigureAwait(false);
@@ -615,8 +637,13 @@ public sealed class AuctionService : IAuctionService
         return await PersistDetailAsync(entity, ct).ConfigureAwait(false);
     }
 
-    public async Task<AuctionDetail> CloseRoundAsync(
+    /// <summary>Retried on a version conflict (another device saved first).</summary>
+    public Task<AuctionDetail> CloseRoundAsync(
         Guid auctionId, bool unsold, Guid? simpleWinnerId, int? simplePrice, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => CloseRoundCoreAsync(auctionId, unsold, simpleWinnerId, simplePrice, ct));
+
+    private async Task<AuctionDetail> CloseRoundCoreAsync(
+        Guid auctionId, bool unsold, Guid? simpleWinnerId, int? simplePrice, CancellationToken ct)
     {
         _auth.EnsureCanWrite();
         var entity = await RequireCreatorAuction(auctionId, ct).ConfigureAwait(false);
@@ -673,7 +700,11 @@ public sealed class AuctionService : IAuctionService
         return await PersistDetailAsync(entity, ct).ConfigureAwait(false);
     }
 
-    public async Task<AuctionDetail> DraftPickAsync(Guid auctionId, Guid playerId, CancellationToken ct = default)
+    /// <summary>Retried on a version conflict (another device saved first).</summary>
+    public Task<AuctionDetail> DraftPickAsync(Guid auctionId, Guid playerId, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => DraftPickCoreAsync(auctionId, playerId, ct));
+
+    private async Task<AuctionDetail> DraftPickCoreAsync(Guid auctionId, Guid playerId, CancellationToken ct)
     {
         var entity = await LoadEntityAsync(auctionId, ct).ConfigureAwait(false)
             ?? throw new InvalidOperationException("Auction/Drafting not found.");
@@ -715,7 +746,11 @@ public sealed class AuctionService : IAuctionService
         return await PersistDetailAsync(entity, ct).ConfigureAwait(false);
     }
 
-    public async Task<AuctionDetail> UndoLastPickAsync(Guid auctionId, CancellationToken ct = default)
+    /// <summary>Retried on a version conflict (another device saved first).</summary>
+    public Task<AuctionDetail> UndoLastPickAsync(Guid auctionId, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => UndoLastPickCoreAsync(auctionId, ct));
+
+    private async Task<AuctionDetail> UndoLastPickCoreAsync(Guid auctionId, CancellationToken ct)
     {
         var entity = await RequireCreatorAuction(auctionId, ct).ConfigureAwait(false);
         SyncAwardHistory(entity);
@@ -724,6 +759,8 @@ public sealed class AuctionService : IAuctionService
 
         var playerId = entity.AwardedPlayerIds[^1];
         entity.AwardedPlayerIds.RemoveAt(entity.AwardedPlayerIds.Count - 1);
+        // Undoing a pick means it is not finished after all.
+        entity.IsManuallyCompleted = false;
         var lot = entity.Lots.FirstOrDefault(l => l.PlayerId == playerId);
         if (lot is not null)
         {
@@ -754,6 +791,22 @@ public sealed class AuctionService : IAuctionService
         if (entity.PickOrder.Count == 0)
             entity.PickOrder.AddRange(entity.Captains.Select(c => c.PlayerId).Distinct());
         entity.DraftTurnIndex++;
+    }
+
+    /// <summary>Retried on a version conflict (another device saved first).</summary>
+    public Task MarkCompleteAsync(Guid id, CancellationToken ct = default)
+        => RetryOnConflictAsync(() => MarkCompleteCoreAsync(id, ct));
+
+    private async Task MarkCompleteCoreAsync(Guid id, CancellationToken ct)
+    {
+        _auth.EnsureCanWrite();
+        var entity = await RequireCreatorAuction(id, ct).ConfigureAwait(false);
+        if (AuctionRules.IsComplete(entity))
+            return;
+        entity.IsManuallyCompleted = true;
+        // An open bidding round is dropped — that player stays unsold.
+        entity.CurrentRound = null;
+        await PersistDetailAsync(entity, ct).ConfigureAwait(false);
     }
 
     private async Task<Auction> RequireCreatorAuction(Guid auctionId, CancellationToken ct)
@@ -932,16 +985,19 @@ public sealed class AuctionService : IAuctionService
         return map;
     }
 
+    // ── Server persistence ──────────────────────────────────────────────────────────
+    // Auction/Drafting lives on the server for every role, the League Admin included: reads and
+    // writes are direct API calls (no local SQLite rows, no outbox, no Sync). Only a Basic
+    // Auction and an unfinished setup wizard stay in this device's file, as before.
+
+    /// <summary>Server version each auction was loaded at (sent back as ExpectedVersion).</summary>
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<Guid, long> _loadedVersions = new();
+
     private async Task<List<Auction>> LoadVisibleEntitiesAsync(CancellationToken ct)
     {
-        if (!LeagueSyncPolicy.UsesLocalStorage(_auth.Current))
-        {
-            var live = await _api.GetAuctionsAsync(ct).ConfigureAwait(false);
-            return live.Where(row => !row.IsDeleted).Select(ToEntity).Where(VisibleToCurrent).ToList();
-        }
-
-        var list = await LoadDatabaseEntitiesAsync(ct).ConfigureAwait(false);
-        foreach (var local in LoadLocalEntities().Where(a => !a.IsDeleted && VisibleToCurrent(a)))
+        var live = await LiveApi.RunAsync(() => _api.GetAuctionsAsync(ct)).ConfigureAwait(false);
+        var list = live.Where(row => !row.IsDeleted).Select(ToServerEntity).ToList();
+        foreach (var local in LoadLocalEntities().Where(a => !a.IsDeleted))
         {
             if (list.All(x => x.Id != local.Id))
                 list.Add(local);
@@ -951,251 +1007,93 @@ public sealed class AuctionService : IAuctionService
 
     private async Task<Auction?> LoadEntityAsync(Guid id, CancellationToken ct)
     {
-        if (!LeagueSyncPolicy.UsesLocalStorage(_auth.Current))
-        {
-            var live = (await _api.GetAuctionsAsync(ct).ConfigureAwait(false))
-                .FirstOrDefault(row => row.Id == id && !row.IsDeleted);
-            return live is null ? null : ToEntity(live);
-        }
-
-        var localEntities = await LoadDatabaseEntitiesAsync(ct).ConfigureAwait(false);
-        var local = localEntities.FirstOrDefault(a => a.Id == id && !a.IsDeleted);
+        var local = LoadLocalEntities().FirstOrDefault(a => a.Id == id && !a.IsDeleted);
         if (local is not null)
             return local;
 
-        local = LoadLocalEntities().FirstOrDefault(a => a.Id == id && !a.IsDeleted);
-        if (local is not null)
-            return local;
-
-        if (LeagueSyncPolicy.UsesLocalStorage(_auth.Current))
-            return null;
-
-        try
-        {
-            var remote = (await _api.GetAuctionsAsync(ct).ConfigureAwait(false))
-                .FirstOrDefault(a => a.Id == id && !a.IsDeleted);
-            if (remote is null)
-                return null;
-            var entity = ToEntity(remote);
-            await CacheRemoteEntitiesAsync([entity], ct).ConfigureAwait(false);
-            return (await LoadDatabaseEntitiesAsync(ct).ConfigureAwait(false))
-                       .FirstOrDefault(row => row.Id == id)
-                   ?? entity;
-        }
-        catch (Exception ex) when (NetworkUi.IsNetworkFailure(ex))
-        {
-            return null;
-        }
+        var live = await LiveApi.RunAsync(() => _api.GetAuctionAsync(id, ct)).ConfigureAwait(false);
+        return live is null || live.IsDeleted ? null : ToServerEntity(live);
     }
 
+    private Auction ToServerEntity(ApiAuctionDto dto)
+    {
+        _loadedVersions[dto.Id] = dto.Version;
+        return ToEntity(dto);
+    }
+
+    /// <summary>
+    /// Creates or updates the auction on the server. Updates carry the version this device
+    /// loaded; if another device saved first the API answers 409 and the caller retries
+    /// on fresh data (see <see cref="RetryOnConflictAsync{T}"/>).
+    /// </summary>
     private async Task PersistEntityAsync(Auction entity, CancellationToken ct)
     {
         PackNotes(entity);
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        var local = await db.Auctions
-            .Include(auction => auction.Captains)
-            .Include(auction => auction.Lots)
-            .FirstOrDefaultAsync(auction => auction.Id == entity.Id, ct)
-            .ConfigureAwait(false);
-
-        if (local is null)
-        {
-            local = NewDatabaseAuction(entity);
-            db.Auctions.Add(local);
-        }
-        else
-        {
-            CopyAuctionScalars(local, entity);
-            ReconcileCaptains(db, local, entity);
-            ReconcileLots(db, local, entity);
-        }
-
-        _outbox.EnqueueEntity(db, local, "Upsert");
-        foreach (var captain in local.Captains)
-            _outbox.EnqueueEntity(db, captain, "Upsert");
-        foreach (var lot in local.Lots)
-            _outbox.EnqueueEntity(db, lot, "Upsert");
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        await tx.CommitAsync(ct).ConfigureAwait(false);
-        _syncTrigger.RequestSyncNow();
-        ApplyDatabaseSnapshot(entity, local);
+        var known = _loadedVersions.TryGetValue(entity.Id, out var loaded);
+        var body = ToRequestBody(entity, known ? loaded : null);
+        var saved = known
+            ? await LiveApi.RunAsync(() => _api.UpdateAuctionAsync(entity.Id, body, ct)).ConfigureAwait(false)
+            : await LiveApi.RunAsync(() => _api.CreateAuctionAsync(body, ct)).ConfigureAwait(false);
+        _loadedVersions[saved.Id] = saved.Version;
+        entity.Version = saved.Version;
+        entity.CreatedAtUtc = saved.CreatedAtUtc;
+        entity.UpdatedAtUtc = saved.UpdatedAtUtc;
     }
 
-    private async Task<List<Auction>> LoadDatabaseEntitiesAsync(CancellationToken ct)
+    private static object ToRequestBody(Auction entity, long? expectedVersion) => new
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var rows = await db.Auctions.AsNoTracking()
-            .Include(auction => auction.Captains)
-            .Include(auction => auction.Lots)
-            .OrderByDescending(auction => auction.AuctionDateUtc)
-            .ToListAsync(ct).ConfigureAwait(false);
-        foreach (var row in rows)
+        id = entity.Id,
+        expectedVersion,
+        title = entity.Title,
+        auctionDateUtc = entity.AuctionDateUtc,
+        notes = entity.Notes,
+        captains = entity.Captains.Select(c => new { playerId = c.PlayerId, walletAmount = c.WalletAmount }).ToList(),
+        lots = entity.Lots.Select(l => new
         {
-            UnpackNotes(row);
-            ApplyTeamNamesFromNotes(row);
-        }
-        return rows;
-    }
+            id = l.Id,
+            playerId = l.PlayerId,
+            basePrice = l.BasePrice,
+            isSold = l.IsSold,
+            soldPrice = l.IsSold ? l.SoldPrice ?? 0 : (int?)null,
+            soldToCaptainPlayerId = l.IsSold ? l.SoldToCaptainPlayerId : null
+        }).ToList()
+    };
 
-    private async Task CacheRemoteEntitiesAsync(IReadOnlyList<Auction> entities, CancellationToken ct)
+    /// <summary>
+    /// Live drafting: two devices may act at the same moment. On a version conflict, reload
+    /// and run the action again on the new state (its own rule checks run again too).
+    /// </summary>
+    private static async Task<T> RetryOnConflictAsync<T>(Func<Task<T>> action)
     {
-        if (entities.Count == 0)
-            return;
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        foreach (var source in entities)
+        for (var attempt = 1; ; attempt++)
         {
-            if (await db.Auctions.IgnoreQueryFilters().AnyAsync(row => row.Id == source.Id, ct)
-                    .ConfigureAwait(false)
-                || await db.SyncOutbox.AsNoTracking().AnyAsync(row => row.EntityId == source.Id
-                    && row.EntityType == nameof(Auction) && row.Status != SyncOutboxStatus.Completed, ct)
-                    .ConfigureAwait(false))
-                continue;
-
-            var copy = NewDatabaseAuction(source);
-            db.Auctions.Add(copy);
-        }
-        if (db.ChangeTracker.HasChanges())
-        {
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            await tx.CommitAsync(ct).ConfigureAwait(false);
-        }
-    }
-
-    private static Auction NewDatabaseAuction(Auction source)
-    {
-        var copy = new Auction();
-        CopyAuctionScalars(copy, source);
-        copy.Captains = source.Captains.Select(captain => new AuctionCaptain
-        {
-            AuctionId = source.Id,
-            PlayerId = captain.PlayerId,
-            WalletAmount = captain.WalletAmount
-        }).ToList();
-        copy.Lots = source.Lots.Select(lot => new AuctionLot
-        {
-            Id = lot.Id,
-            AuctionId = source.Id,
-            PlayerId = lot.PlayerId,
-            BasePrice = lot.BasePrice,
-            IsSold = lot.IsSold,
-            SoldPrice = lot.SoldPrice,
-            SoldToCaptainPlayerId = lot.SoldToCaptainPlayerId
-        }).ToList();
-        return copy;
-    }
-
-    private static void CopyAuctionScalars(Auction target, Auction source)
-    {
-        target.Id = source.Id;
-        target.Title = source.Title;
-        target.AuctionDateUtc = source.AuctionDateUtc;
-        target.Notes = source.Notes;
-        target.Version = source.Version;
-        target.CreatedAtUtc = source.CreatedAtUtc;
-        target.UpdatedAtUtc = source.UpdatedAtUtc;
-        target.IsDeleted = source.IsDeleted;
-    }
-
-    private void ReconcileCaptains(JplDbContext db, Auction target, Auction source)
-    {
-        var desired = source.Captains.GroupBy(captain => captain.PlayerId)
-            .ToDictionary(group => group.Key, group => group.Last());
-        foreach (var captain in target.Captains.ToList())
-        {
-            if (!desired.Remove(captain.PlayerId, out var value))
+            try
             {
-                db.AuctionCaptains.Remove(captain);
-                _outbox.EnqueueEntity(db, captain, "Delete");
-                target.Captains.Remove(captain);
-                continue;
+                return await action().ConfigureAwait(false);
             }
-            captain.WalletAmount = value.WalletAmount;
-        }
-        foreach (var value in desired.Values)
-        {
-            var captain = new AuctionCaptain
+            catch (LiveVersionConflictException) when (attempt < 4)
             {
-                AuctionId = target.Id,
-                PlayerId = value.PlayerId,
-                WalletAmount = value.WalletAmount
-            };
-            target.Captains.Add(captain);
-        }
-    }
-
-    private void ReconcileLots(JplDbContext db, Auction target, Auction source)
-    {
-        var desired = source.Lots.GroupBy(lot => lot.PlayerId)
-            .ToDictionary(group => group.Key, group => group.Last());
-        foreach (var lot in target.Lots.ToList())
-        {
-            if (!desired.Remove(lot.PlayerId, out var value))
-            {
-                db.AuctionLots.Remove(lot);
-                _outbox.EnqueueEntity(db, lot, "Delete");
-                target.Lots.Remove(lot);
-                continue;
+                await Task.Delay(150 * attempt).ConfigureAwait(false);
             }
-            // Preserve the persisted lot ID so a setup edit becomes an update, not a delete/reinsert.
-            lot.BasePrice = value.BasePrice;
-            lot.IsSold = value.IsSold;
-            lot.SoldPrice = value.SoldPrice;
-            lot.SoldToCaptainPlayerId = value.SoldToCaptainPlayerId;
-        }
-        foreach (var value in desired.Values)
-        {
-            target.Lots.Add(new AuctionLot
+            catch (LiveVersionConflictException)
             {
-                Id = value.Id == Guid.Empty ? Guid.NewGuid() : value.Id,
-                AuctionId = target.Id,
-                PlayerId = value.PlayerId,
-                BasePrice = value.BasePrice,
-                IsSold = value.IsSold,
-                SoldPrice = value.SoldPrice,
-                SoldToCaptainPlayerId = value.SoldToCaptainPlayerId
-            });
+                throw new InvalidOperationException(
+                    "This Auction/Drafting is changing quickly on another device. Please try again.");
+            }
         }
     }
 
-    private static void ApplyDatabaseSnapshot(Auction target, Auction source)
-    {
-        CopyAuctionScalars(target, source);
-        target.Captains = source.Captains.Select(captain => new AuctionCaptain
+    private static Task RetryOnConflictAsync(Func<Task> action)
+        => RetryOnConflictAsync(async () =>
         {
-            AuctionId = source.Id,
-            PlayerId = captain.PlayerId,
-            WalletAmount = captain.WalletAmount
-        }).ToList();
-        target.Lots = source.Lots.Select(lot => new AuctionLot
-        {
-            Id = lot.Id,
-            AuctionId = source.Id,
-            PlayerId = lot.PlayerId,
-            BasePrice = lot.BasePrice,
-            IsSold = lot.IsSold,
-            SoldPrice = lot.SoldPrice,
-            SoldToCaptainPlayerId = lot.SoldToCaptainPlayerId
-        }).ToList();
-        UnpackNotes(target);
-        ApplyTeamNamesFromNotes(target);
-    }
+            await action().ConfigureAwait(false);
+            return true;
+        });
 
     private async Task DeletePersistedEntityAsync(Guid id, CancellationToken ct)
     {
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var auction = await db.Auctions.FirstOrDefaultAsync(row => row.Id == id, ct).ConfigureAwait(false);
-        if (auction is null)
-            return;
-        auction.IsDeleted = true;
-        auction.UpdatedAtUtc = DateTime.UtcNow;
-        auction.Version++;
-        await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        _outbox.EnqueueEntity(db, auction, "Delete");
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        await tx.CommitAsync(ct).ConfigureAwait(false);
-        _syncTrigger.RequestSyncNow();
+        await LiveApi.DeleteAsync(() => _api.DeleteAuctionAsync(id, ct)).ConfigureAwait(false);
+        _loadedVersions.TryRemove(id, out _);
     }
 
     private AuctionListItem ToListItem(Auction a)
@@ -1218,7 +1116,9 @@ public sealed class AuctionService : IAuctionService
                 : AuctionKindText.IsBasic(a.Kind) ? "LOCAL" : "LIVE",
             access.CanFullEdit,
             access.CanEnterAsCaptain,
-            access.CanDelete);
+            access.CanDelete,
+            // Creator can close a running Auction/Drafting by hand.
+            access.CanFullEdit && !AuctionRules.IsComplete(a));
     }
 
     private AuctionDetail ToDetail(Auction a, IReadOnlyDictionary<Guid, string> names)
@@ -1352,7 +1252,8 @@ public sealed class AuctionService : IAuctionService
             isClaimedHere,
             canFull,
             canOperate,
-            canFull && (isCreator || (legacyOpen && _auth.CanWrite)),
+            // Completed Auction/Drafting is a permanent record — no delete once finished.
+            !complete && canFull && (isCreator || (legacyOpen && _auth.CanWrite)),
             deviceCaptain,
             canEnter);
     }
@@ -1695,8 +1596,12 @@ public sealed class AuctionService : IAuctionService
             var packed =
                 $"JPL3|{(byte)a.Kind}|{a.CreatedByUserId:D}|{San(a.CreatedByUsername)}|{Math.Max(1, a.PlayersPerCaptain)}|{ops}|{teams}|{claims}|{order}|{a.DraftTurnIndex}|{groups}|{lotg}";
             var hist = FormatAwardHist(a, lots);
-            if (hist.Length > 0)
+            // Award history stays at its fixed position (older app versions read it there);
+            // the manual-complete marker always comes after it.
+            if (hist.Length > 0 || a.IsManuallyCompleted)
                 packed = $"{packed}|{hist}";
+            if (a.IsManuallyCompleted)
+                packed = $"{packed}|{CompletedMarker}";
             if (packed.Length > NotesMax)
                 throw new InvalidOperationException("Draft setup is too large (shorter group/team names).");
             a.Notes = packed;
@@ -1728,8 +1633,10 @@ public sealed class AuctionService : IAuctionService
         var packed2 =
             $"JPL2|{(byte)a.Kind}|{a.CreatedByUserId:D}|{San(a.CreatedByUsername)}|{Math.Max(1, a.PlayersPerCaptain)}|{a.JokersPerCaptain}|{PackBlindToken(a)}|{a.BlindRoundsUsed}|{ops2}|{teams2}|{claims2}|{jleft}|{round}|{order2}|{a.DraftTurnIndex}";
         var hist2 = FormatAwardHist(a, lots);
-        if (hist2.Length > 0)
+        if (hist2.Length > 0 || a.IsManuallyCompleted)
             packed2 = $"{packed2}|{hist2}";
+        if (a.IsManuallyCompleted)
+            packed2 = $"{packed2}|{CompletedMarker}";
         if (packed2.Length > NotesMax)
         {
             throw new InvalidOperationException(
@@ -1801,6 +1708,11 @@ public sealed class AuctionService : IAuctionService
     private static void UnpackNotes(Auction a)
     {
         var notes = a.Notes;
+        // JPL3: 12 fields + history (p[12]) + marker (p[13]); JPL2: 15 fields + history (p[15]) + marker (p[16]).
+        var fields = notes?.Split('|');
+        a.IsManuallyCompleted = fields is not null
+            && ((notes!.StartsWith("JPL3|", StringComparison.Ordinal) && fields.Length >= 14 && fields[13] == CompletedMarker)
+                || (notes.StartsWith("JPL2|", StringComparison.Ordinal) && fields.Length >= 17 && fields[16] == CompletedMarker));
         if (string.IsNullOrWhiteSpace(notes))
         {
             a.Kind = AuctionKind.SimpleAuction;

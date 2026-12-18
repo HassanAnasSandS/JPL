@@ -940,6 +940,27 @@ public sealed class TournamentService : ITournamentService
                 }
             }
         }
+
+        // Awards before Sync: the server fills these columns only once it has the balls.
+        if (detail.Status == 3 && detail.PlayerOfTheTournamentPlayerId is null)
+        {
+            var completedIds = detail.Fixtures
+                .Where(f => f.MatchId is Guid id && byId.TryGetValue(id, out var m) && m.Status == MatchStatus.Completed)
+                .OrderBy(f => f.Sequence)
+                .Select(f => f.MatchId!.Value)
+                .ToList();
+            if (await LocalEventAwards.ComputeAsync(db, completedIds, ct).ConfigureAwait(false) is { } awards)
+            {
+                detail.PlayerOfTheTournamentPlayerId = awards.PlayerOfEventId;
+                detail.PlayerOfTheTournamentName = awards.PlayerOfEventName;
+                detail.BestBatsmanPlayerId = awards.BestBatsmanId;
+                detail.BestBatsmanName = awards.BestBatsmanName;
+                detail.BestBowlerPlayerId = awards.BestBowlerId;
+                detail.BestBowlerName = awards.BestBowlerName;
+                detail.BestFielderPlayerId = awards.BestFielderId;
+                detail.BestFielderName = awards.BestFielderName;
+            }
+        }
         }
 
         // Resume only for the match this phone is scoring. Other live matches stay Main Score.

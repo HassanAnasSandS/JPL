@@ -4,6 +4,8 @@ public interface IAppNavigator
 {
     void Attach(Window window);
     Task ShowLoginAsync();
+    /// <summary>Public sign-up form for a new league.</summary>
+    Task ShowRegisterLeagueAsync();
     Task ShowMainAsync();
     Task ShowLeaguePickerAsync();
     Task ShowLeagueEditorAsync(Guid? id);
@@ -37,6 +39,13 @@ public sealed class AppNavigator : IAppNavigator
         return Task.CompletedTask;
     }
 
+    public Task ShowRegisterLeagueAsync()
+    {
+        if (_window is not null)
+            _window.Page = _services.GetRequiredService<Pages.RegisterLeaguePage>();
+        return Task.CompletedTask;
+    }
+
     public Task ShowLeaguePickerAsync()
     {
         if (_window is null)
@@ -48,7 +57,7 @@ public sealed class AppNavigator : IAppNavigator
             NavigationPage.SetHasNavigationBar(picker, false);
             _window.Page = new NavigationPage(picker)
             {
-                BarBackgroundColor = Color.FromArgb("#0D1B2A"),
+                BarBackgroundColor = Theme.Palette.Get("Night"),
                 BarTextColor = Colors.White
             };
         }
@@ -69,7 +78,7 @@ public sealed class AppNavigator : IAppNavigator
         NavigationPage.SetHasNavigationBar(page, false);
         _window.Page = new NavigationPage(page)
         {
-            BarBackgroundColor = Color.FromArgb("#0D1B2A"),
+            BarBackgroundColor = Theme.Palette.Get("Night"),
             BarTextColor = Colors.White
         };
         return Task.CompletedTask;
@@ -92,7 +101,7 @@ public sealed class AppNavigator : IAppNavigator
             NavigationPage.SetHasNavigationBar(page, true);
             _window.Page = new NavigationPage(page)
             {
-                BarBackgroundColor = Color.FromArgb("#0D1B2A"),
+                BarBackgroundColor = Theme.Palette.Get("Night"),
                 BarTextColor = Colors.White
             };
         }

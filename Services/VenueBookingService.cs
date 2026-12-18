@@ -67,202 +67,91 @@ public interface IVenueBookingService
     Task DeleteAsync(Guid id, CancellationToken ct = default);
 }
 
-/// <summary>SQLite provides offline booking records; changes and participants enter the same durable outbox transaction.</summary>
+/// <summary>
+/// Venue bookings live on the server for every role, the League Admin included: each read and
+/// write is a direct API call (no local SQLite rows, no outbox, no Sync).
+/// </summary>
 public sealed class VenueBookingService : IVenueBookingService
 {
     private readonly IApiClient _api;
     private readonly IAuthService _auth;
-    private readonly ILeagueContext _league;
     private readonly IDbContextFactory<JplDbContext> _dbFactory;
-    private readonly IOutboxWriter _outbox;
-    private readonly ISyncTrigger _sync;
 
-    public VenueBookingService(IApiClient api, IAuthService auth, ILeagueContext league, IDbContextFactory<JplDbContext> dbFactory,
-        IOutboxWriter outbox, ISyncTrigger sync)
+    public VenueBookingService(IApiClient api, IAuthService auth, IDbContextFactory<JplDbContext> dbFactory)
     {
-        _api = api; _auth = auth; _league = league; _dbFactory = dbFactory; _outbox = outbox; _sync = sync;
+        _api = api; _auth = auth; _dbFactory = dbFactory;
     }
 
     public async Task<IReadOnlyList<VenueBookingListItem>> GetAllAsync(CancellationToken ct = default)
     {
-        if (!LeagueSyncPolicy.UsesLocalStorage(_auth.Current))
-        {
-            var live = await _api.GetVenueBookingsAsync(ct).ConfigureAwait(false);
-            return live.Select(dto => ToListItem(dto, CanEdit(dto.CreatedByUserId))).ToList();
-        }
-
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        return await LocalListAsync(db, ct).ConfigureAwait(false);
+        var live = await LiveApi.RunAsync(() => _api.GetVenueBookingsAsync(ct)).ConfigureAwait(false);
+        return live.Where(row => !row.IsDeleted)
+            .OrderByDescending(row => row.BookingDateUtc)
+            .Select(row => ToListItem(row, CanEdit(row.CreatedByUserId)))
+            .ToList();
     }
 
     public async Task<ApiPagedResult<VenueBookingListItem>> GetPageAsync(int skip, string? q, CancellationToken ct = default)
     {
-        if (!LeagueSyncPolicy.UsesLocalStorage(_auth.Current))
-        {
-            var live = await _api.GetVenueBookingsPageAsync(skip, q, ct).ConfigureAwait(false);
-            return live.WithItems((live.Items ?? [])
-                .Select(dto => ToListItem(dto, CanEdit(dto.CreatedByUserId))).ToList());
-        }
-
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var list = await LocalListAsync(db, ct).ConfigureAwait(false);
-        var filtered = string.IsNullOrWhiteSpace(q) ? list : list.Where(row =>
-            row.VenueName.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)
-            || row.BookedByPlayerName.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)
-            || row.CreatedByUsername.Contains(q.Trim(), StringComparison.OrdinalIgnoreCase)).ToList();
-        return new ApiPagedResult<VenueBookingListItem>(filtered.Skip(Math.Max(0, skip)).Take(ListPaging.PageSize).ToList(),
-            filtered.Count, Math.Max(0, skip), ListPaging.PageSize);
+        var live = await LiveApi.RunAsync(() => _api.GetVenueBookingsPageAsync(skip, q, ct)).ConfigureAwait(false);
+        return live.WithItems((live.Items ?? [])
+            .Select(row => ToListItem(row, CanEdit(row.CreatedByUserId))).ToList());
     }
 
     public async Task<VenueBookingDetail?> GetAsync(Guid id, CancellationToken ct = default)
     {
-        if (!LeagueSyncPolicy.UsesLocalStorage(_auth.Current))
-        {
-            var live = await _api.GetVenueBookingAsync(id, ct).ConfigureAwait(false);
-            return live is null ? null : ToDetail(live, CanEdit(live.CreatedByUserId));
-        }
-
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        return await LocalDetailAsync(db, id, ct).ConfigureAwait(false);
+        var live = await LiveApi.RunAsync(() => _api.GetVenueBookingAsync(id, ct)).ConfigureAwait(false);
+        return live is null || live.IsDeleted ? null : ToDetail(live, CanEdit(live.CreatedByUserId));
     }
 
     public async Task<VenueBookingDetail> CreateAsync(VenueBookingDraft draft, CancellationToken ct = default)
     {
-        _auth.EnsureCanWrite(); Validate(draft);
-        var userId = _auth.Current?.UserId ?? Guid.Empty;
-        if (userId == Guid.Empty) throw new InvalidOperationException("Sign in again before creating a booking.");
-        var now = DateTime.UtcNow;
-        var booking = new VenueBooking { Id = Guid.NewGuid(), CreatedByUserId = userId, VenueId = draft.VenueId,
-            BookingDateUtc = draft.BookingDateUtc, BookedByPlayerId = draft.BookedByPlayerId, BookingCost = draft.BookingCost,
-            Version = 1, CreatedAtUtc = now, UpdatedAtUtc = now };
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        db.VenueBookings.Add(booking);
-        foreach (var row in draft.Participants)
-            db.VenueBookingParticipants.Add(new VenueBookingParticipant { VenueBookingId = booking.Id, PlayerId = row.PlayerId,
-                Status = VenueBookingPaymentStatus.Normalize(row.Status), Amount = row.Amount });
-        _outbox.EnqueueEntity(db, booking, "Upsert");
-        foreach (var entry in db.ChangeTracker.Entries<VenueBookingParticipant>().Where(entry => entry.State == EntityState.Added))
-            _outbox.EnqueueEntity(db, entry.Entity, "Upsert");
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        _sync.RequestSyncNow();
-        return await LocalDetailAsync(db, booking.Id, ct).ConfigureAwait(false)
-               ?? throw new InvalidOperationException("The booking was saved locally but could not be loaded.");
+        _auth.EnsureCanWrite();
+        Validate(draft);
+        await EnsurePlayersAsync(draft, ct).ConfigureAwait(false);
+        // Id from the app makes a retried create safe (the API returns the saved row).
+        var saved = await LiveApi.RunAsync(() => _api.CreateVenueBookingAsync(Body(Guid.NewGuid(), draft), ct))
+            .ConfigureAwait(false);
+        return ToDetail(saved, CanEdit(saved.CreatedByUserId));
     }
 
     public async Task<VenueBookingDetail> UpdateAsync(Guid id, VenueBookingDraft draft, CancellationToken ct = default)
     {
-        _auth.EnsureCanWrite(); Validate(draft);
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var booking = await db.VenueBookings.Include(row => row.Participants).FirstOrDefaultAsync(row => row.Id == id, ct)
-            .ConfigureAwait(false) ?? throw new InvalidOperationException("Venue booking not found.");
-        if (!CanEdit(booking.CreatedByUserId)) throw new InvalidOperationException("Only the admin who created this booking can edit it.");
-        booking.VenueId = draft.VenueId; booking.BookingDateUtc = draft.BookingDateUtc;
-        booking.BookedByPlayerId = draft.BookedByPlayerId; booking.BookingCost = draft.BookingCost;
-        booking.Version++; booking.UpdatedAtUtc = DateTime.UtcNow;
-        var desired = draft.Participants.ToDictionary(row => row.PlayerId);
-        foreach (var participant in booking.Participants.ToList())
-        {
-            if (!desired.Remove(participant.PlayerId, out var next))
-            {
-                db.VenueBookingParticipants.Remove(participant);
-                _outbox.EnqueueEntity(db, participant, "Delete");
-                continue;
-            }
-            var status = VenueBookingPaymentStatus.Normalize(next.Status);
-            if (participant.Status != status || participant.Amount != next.Amount)
-            {
-                participant.Status = status; participant.Amount = next.Amount;
-                _outbox.EnqueueEntity(db, participant, "Upsert");
-            }
-        }
-        foreach (var next in desired.Values)
-        {
-            var participant = new VenueBookingParticipant { VenueBookingId = booking.Id, PlayerId = next.PlayerId,
-                Status = VenueBookingPaymentStatus.Normalize(next.Status), Amount = next.Amount };
-            db.VenueBookingParticipants.Add(participant);
-            _outbox.EnqueueEntity(db, participant, "Upsert");
-        }
-        _outbox.EnqueueEntity(db, booking, "Upsert");
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        _sync.RequestSyncNow();
-        return await LocalDetailAsync(db, id, ct).ConfigureAwait(false)
-               ?? throw new InvalidOperationException("The booking was saved locally but could not be loaded.");
+        _auth.EnsureCanWrite();
+        Validate(draft);
+        await EnsurePlayersAsync(draft, ct).ConfigureAwait(false);
+        var saved = await LiveApi.RunAsync(() => _api.UpdateVenueBookingAsync(id, Body(id, draft), ct))
+            .ConfigureAwait(false);
+        return ToDetail(saved, CanEdit(saved.CreatedByUserId));
     }
 
     public async Task DeleteAsync(Guid id, CancellationToken ct = default)
     {
         _auth.EnsureCanWrite();
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var booking = await db.VenueBookings.Include(row => row.Participants).FirstOrDefaultAsync(row => row.Id == id, ct)
-            .ConfigureAwait(false) ?? throw new InvalidOperationException("Venue booking not found.");
-        if (!CanEdit(booking.CreatedByUserId)) throw new InvalidOperationException("Only the admin who created this booking can delete it.");
-        foreach (var participant in booking.Participants.ToList())
+        await LiveApi.DeleteAsync(() => _api.DeleteVenueBookingAsync(id, ct)).ConfigureAwait(false);
+    }
+
+    private async Task EnsurePlayersAsync(VenueBookingDraft draft, CancellationToken ct)
+    {
+        await LiveApi.EnsureVenueOnServerAsync(_dbFactory, _auth, draft.VenueId, ct).ConfigureAwait(false);
+        await LiveApi.EnsurePlayersOnServerAsync(_dbFactory, _auth,
+            draft.Participants.Select(p => p.PlayerId).Append(draft.BookedByPlayerId), ct).ConfigureAwait(false);
+    }
+
+    private static object Body(Guid id, VenueBookingDraft draft) => new
+    {
+        id,
+        venueId = draft.VenueId,
+        bookingDateUtc = draft.BookingDateUtc,
+        bookedByPlayerId = draft.BookedByPlayerId,
+        bookingCost = draft.BookingCost,
+        participants = draft.Participants.Select(p => new
         {
-            db.VenueBookingParticipants.Remove(participant);
-            _outbox.EnqueueEntity(db, participant, "Delete");
-        }
-        booking.IsDeleted = true; booking.Version++; booking.UpdatedAtUtc = DateTime.UtcNow;
-        _outbox.EnqueueEntity(db, booking, "Delete");
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        _sync.RequestSyncNow();
-    }
-
-    private async Task CacheAsync(JplDbContext db, IEnumerable<ApiVenueBookingDto> rows, CancellationToken ct)
-    {
-        var list = rows.ToList();
-        var ids = list.Select(row => row.Id).ToHashSet();
-        var pending = await db.SyncOutbox.AsNoTracking().Where(row => row.EntityType == nameof(VenueBooking)
-            && row.Status != SyncOutboxStatus.Completed && ids.Contains(row.EntityId))
-            .Select(row => row.EntityId).ToListAsync(ct).ConfigureAwait(false);
-        var protectedIds = pending.ToHashSet();
-        foreach (var dto in list.Where(row => !protectedIds.Contains(row.Id)))
-        {
-            var booking = await db.VenueBookings.IgnoreQueryFilters().Include(row => row.Participants)
-                .FirstOrDefaultAsync(row => row.Id == dto.Id, ct).ConfigureAwait(false);
-            if (booking is null) { booking = new VenueBooking { Id = dto.Id }; db.VenueBookings.Add(booking); }
-            booking.CreatedByUserId = dto.CreatedByUserId; booking.VenueId = dto.VenueId; booking.BookingDateUtc = dto.BookingDateUtc;
-            booking.BookedByPlayerId = dto.BookedByPlayerId; booking.BookingCost = dto.BookingCost; booking.Version = dto.Version;
-            booking.CreatedAtUtc = dto.CreatedAtUtc; booking.UpdatedAtUtc = dto.UpdatedAtUtc; booking.IsDeleted = dto.IsDeleted;
-            var desired = dto.Participants.ToDictionary(row => row.PlayerId);
-            foreach (var participant in booking.Participants.Where(row => !desired.ContainsKey(row.PlayerId)).ToList())
-                db.VenueBookingParticipants.Remove(participant);
-            var have = booking.Participants.ToDictionary(row => row.PlayerId);
-            foreach (var row in desired.Values)
-            {
-                if (have.TryGetValue(row.PlayerId, out var participant))
-                { participant.Status = VenueBookingPaymentStatus.Normalize(row.Status); participant.Amount = row.Amount; }
-                else booking.Participants.Add(new VenueBookingParticipant { VenueBookingId = booking.Id, PlayerId = row.PlayerId,
-                    Status = VenueBookingPaymentStatus.Normalize(row.Status), Amount = row.Amount });
-            }
-        }
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-    }
-
-    private async Task<IReadOnlyList<VenueBookingListItem>> LocalListAsync(JplDbContext db, CancellationToken ct)
-    {
-        var rows = await db.VenueBookings.AsNoTracking().Include(row => row.Participants)
-            .OrderByDescending(row => row.BookingDateUtc).ToListAsync(ct).ConfigureAwait(false);
-        var venues = await db.Venues.AsNoTracking().ToDictionaryAsync(row => row.Id, row => row.Name, ct).ConfigureAwait(false);
-        var players = await db.Players.AsNoTracking().ToDictionaryAsync(row => row.Id, row => row.FullName, ct).ConfigureAwait(false);
-        var users = await db.Users.AsNoTracking().ToDictionaryAsync(row => row.Id, row => row.Username, ct).ConfigureAwait(false);
-        return rows.Select(row => ToListItem(row, row.Participants.ToList(), venues, players, users)).ToList();
-    }
-
-    private async Task<VenueBookingDetail?> LocalDetailAsync(JplDbContext db, Guid id, CancellationToken ct)
-    {
-        var booking = await db.VenueBookings.AsNoTracking().Include(row => row.Participants)
-            .FirstOrDefaultAsync(row => row.Id == id, ct).ConfigureAwait(false);
-        if (booking is null) return null;
-        var venue = await db.Venues.AsNoTracking().Where(row => row.Id == booking.VenueId)
-            .Select(row => row.Name).FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? string.Empty;
-        var participantIds = booking.Participants.Select(participant => participant.PlayerId).Append(booking.BookedByPlayerId).Distinct().ToArray();
-        var playerNames = await db.Players.AsNoTracking().Where(row => row.Id == booking.BookedByPlayerId
-                || participantIds.Contains(row.Id))
-            .ToDictionaryAsync(row => row.Id, row => row.FullName, ct).ConfigureAwait(false);
-        var username = await db.Users.AsNoTracking().Where(row => row.Id == booking.CreatedByUserId)
-            .Select(row => row.Username).FirstOrDefaultAsync(ct).ConfigureAwait(false) ?? CurrentUsername(booking.CreatedByUserId);
-        return ToDetail(booking, booking.Participants.ToList(), venue, playerNames, username);
-    }
+            playerId = p.PlayerId,
+            status = VenueBookingPaymentStatus.Normalize(p.Status),
+            amount = p.Amount
+        }).ToList()
+    };
 
     private VenueBookingListItem ToListItem(ApiVenueBookingDto dto, bool canEdit)
     {
@@ -287,37 +176,7 @@ public sealed class VenueBookingService : IVenueBookingService
             PlayerName = row.PlayerName, Status = VenueBookingPaymentStatus.Normalize(row.Status), Amount = row.Amount }).ToList()
     };
 
-    private VenueBookingListItem ToListItem(VenueBooking entity, IReadOnlyList<VenueBookingParticipant> participants,
-        IReadOnlyDictionary<Guid, string> venues, IReadOnlyDictionary<Guid, string> players, IReadOnlyDictionary<Guid, string> users)
-    {
-        var paid = participants.Where(row => string.Equals(row.Status, VenueBookingPaymentStatus.Paid, StringComparison.OrdinalIgnoreCase)).ToList();
-        var paidAmount = paid.Sum(row => row.Amount);
-        var outstanding = participants.Where(row => !string.Equals(row.Status, VenueBookingPaymentStatus.Paid, StringComparison.OrdinalIgnoreCase))
-            .Sum(row => row.Amount);
-        return new VenueBookingListItem { Id = entity.Id, CreatedByUserId = entity.CreatedByUserId,
-            CreatedByUsername = users.GetValueOrDefault(entity.CreatedByUserId, CurrentUsername(entity.CreatedByUserId)),
-            VenueId = entity.VenueId, VenueName = venues.GetValueOrDefault(entity.VenueId, string.Empty),
-            BookingDateUtc = entity.BookingDateUtc, BookedByPlayerId = entity.BookedByPlayerId,
-            BookedByPlayerName = players.GetValueOrDefault(entity.BookedByPlayerId, string.Empty), BookingCost = entity.BookingCost,
-            PaidAmount = paidAmount, OutstandingAmount = outstanding,
-            ParticipantCount = participants.Count, PaidCount = paid.Count, PendingCount = participants.Count - paid.Count,
-            CanEdit = CanEdit(entity.CreatedByUserId) };
-    }
-
-    private VenueBookingDetail ToDetail(VenueBooking booking, IReadOnlyList<VenueBookingParticipant> participants,
-        string venueName, IReadOnlyDictionary<Guid, string> players, string username)
-        => new() { Id = booking.Id, CreatedByUserId = booking.CreatedByUserId, CreatedByUsername = username,
-            VenueId = booking.VenueId, VenueName = venueName, BookingDateUtc = booking.BookingDateUtc,
-            BookedByPlayerId = booking.BookedByPlayerId, BookedByPlayerName = players.GetValueOrDefault(booking.BookedByPlayerId, string.Empty),
-            BookingCost = booking.BookingCost, CanEdit = CanEdit(booking.CreatedByUserId),
-            Participants = participants.Select(row => new VenueBookingParticipantItem { PlayerId = row.PlayerId,
-                PlayerName = players.GetValueOrDefault(row.PlayerId, string.Empty), Status = VenueBookingPaymentStatus.Normalize(row.Status),
-                Amount = row.Amount }).ToList() };
-
-    private string CurrentUsername(Guid userId) => _auth.Current?.UserId == userId ? _auth.Current.Username : string.Empty;
     private bool CanEdit(Guid ownerId) => _auth.CanWrite && _auth.Current?.UserId == ownerId;
-    private Task<bool> IsBootstrappedAsync(JplDbContext db, CancellationToken ct)
-        => LocalCacheGate.PreferLocalAsync(db, _auth.Current, ct);
 
     private static void Validate(VenueBookingDraft draft)
     {

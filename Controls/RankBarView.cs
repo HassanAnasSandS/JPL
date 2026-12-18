@@ -48,7 +48,7 @@ public sealed class RankBarView : GraphicsView
             var radius = h / 2f;
             var track = new RectF(dirtyRect.X, y, dirtyRect.Width, h);
 
-            canvas.FillColor = Color.FromArgb("#E6EEF6");
+            canvas.FillColor = Theme.Palette.Get("SurfaceMuted");
             canvas.FillRoundedRectangle(track, radius);
 
             var ratio = Math.Clamp(_owner.Ratio, 0, 1);

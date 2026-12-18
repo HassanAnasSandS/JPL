@@ -18,9 +18,10 @@ public static class Paging
         return (skip, take);
     }
 
+    /// <summary>Lower-case "contains" pattern. Compare it with column.ToLower() so capital and small letters never matter, whatever the database collation is.</summary>
     public static string? LikePattern(string? q)
     {
-        var s = q?.Trim();
+        var s = q?.Trim().ToLowerInvariant();
         if (string.IsNullOrEmpty(s))
             return null;
         s = s.Replace("[", "[[]", StringComparison.Ordinal)

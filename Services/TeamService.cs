@@ -266,6 +266,9 @@ public sealed class TeamService : ITeamService
             .FirstOrDefaultAsync(row => row.Id == id && row.LeagueId == db.CurrentLeagueId && !row.IsDeleted, ct)
             .ConfigureAwait(false)
                     ?? throw new InvalidOperationException("Team not found.");
+        var before = TeamSyncPayload(team,
+            team.TeamPlayers.Select(link => link.PlayerId).ToList(),
+            team.TeamPlayers.Where(link => link.IsPlaying).Select(link => link.PlayerId).ToList());
         team.Name = name;
         team.CaptainPlayerId = draft.CaptainPlayerId;
         team.IsActive = draft.IsActive;
@@ -283,7 +286,7 @@ public sealed class TeamService : ITeamService
                 team.TeamPlayers.Add(new TeamPlayer { TeamId = team.Id, PlayerId = playerId,
                     IsPlaying = playingPlayerIds.Contains(playerId), JoinedAtUtc = DateTime.UtcNow });
         }
-        _outbox.Enqueue(db, nameof(Team), team.Id, "Upsert", TeamSyncPayload(team, playerIds, playingPlayerIds));
+        _outbox.Enqueue(db, nameof(Team), team.Id, "Upsert", TeamSyncPayload(team, playerIds, playingPlayerIds), before);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         _squadCache.ClearAll();
         _sync.RequestSyncNow();
@@ -305,12 +308,13 @@ public sealed class TeamService : ITeamService
         if (team.IsActive == isActive)
             return;
 
+        var roster = team.TeamPlayers.Select(link => link.PlayerId).ToList();
+        var playing = team.TeamPlayers.Where(link => link.IsPlaying).Select(link => link.PlayerId).ToList();
+        var before = TeamSyncPayload(team, roster, playing);
         team.IsActive = isActive;
         team.Version++;
         team.UpdatedAtUtc = DateTime.UtcNow;
-        var roster = team.TeamPlayers.Select(link => link.PlayerId).ToList();
-        var playing = team.TeamPlayers.Where(link => link.IsPlaying).Select(link => link.PlayerId).ToList();
-        _outbox.Enqueue(db, nameof(Team), team.Id, "Upsert", TeamSyncPayload(team, roster, playing));
+        _outbox.Enqueue(db, nameof(Team), team.Id, "Upsert", TeamSyncPayload(team, roster, playing), before);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         _squadCache.ClearAll();
         _sync.RequestSyncNow();
@@ -326,13 +330,14 @@ public sealed class TeamService : ITeamService
             .FirstOrDefaultAsync(row => row.Id == id && row.LeagueId == db.CurrentLeagueId && !row.IsDeleted, ct)
             .ConfigureAwait(false);
         if (team is null) return;
+        var roster = team.TeamPlayers.Select(link => link.PlayerId).ToList();
+        var playing = team.TeamPlayers.Where(link => link.IsPlaying).Select(link => link.PlayerId).ToList();
+        var before = TeamSyncPayload(team, roster, playing);
         team.IsDeleted = true;
         team.CaptainPlayerId = null;
         team.Version++;
         team.UpdatedAtUtc = DateTime.UtcNow;
-        var roster = team.TeamPlayers.Select(link => link.PlayerId).ToList();
-        var playing = team.TeamPlayers.Where(link => link.IsPlaying).Select(link => link.PlayerId).ToList();
-        _outbox.Enqueue(db, nameof(Team), team.Id, "Delete", TeamSyncPayload(team, roster, playing));
+        _outbox.Enqueue(db, nameof(Team), team.Id, "Delete", TeamSyncPayload(team, roster, playing), before);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         _squadCache.ClearAll();
         _sync.RequestSyncNow();

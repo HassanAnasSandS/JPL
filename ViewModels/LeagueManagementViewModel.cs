@@ -15,6 +15,18 @@ public sealed class ManagedLeagueRow
     public int UserCount { get; init; }
     public int LiveMatchCount { get; init; }
     public DateTime CreatedAtUtc { get; init; }
+    public ApiSubscriptionStatus? Subscription { get; init; }
+
+    public bool HasSubscription => Subscription is not null;
+    public string SubscriptionText => Subscription switch
+    {
+        null => string.Empty,
+        { Phase: "Trial" } s => $"Free trial · until {s.ExpiresOn:dd MMM yyyy}",
+        { Phase: "Active" } s => $"Paid · until {s.ExpiresOn:dd MMM yyyy}",
+        { Phase: "Grace" } s => $"Payment due · read-only after {s.GraceEndsOn:dd MMM yyyy}",
+        { } s => $"Expired {s.ExpiresOn:dd MMM yyyy} · read-only"
+    };
+    public Color SubscriptionColor => LeagueSubscriptionColors.For(Subscription?.Phase, Subscription?.ShowWarning == true);
 
     public string StatusText => IsActive ? "Active" : "Deactive";
     public Color StatusColor => StatusColors.For(IsActive);
@@ -305,6 +317,14 @@ public partial class LeagueManagementViewModel : ObservableObject
     }
 
     [RelayCommand]
+    private async Task FeesAsync(ManagedLeagueRow? row)
+    {
+        if (!CanWrite || !_gate.IsUnlocked || row is null)
+            return;
+        await Shell.Current.GoToAsync($"{nameof(Pages.LeagueSubscriptionPage)}?id={row.Id:D}").ConfigureAwait(true);
+    }
+
+    [RelayCommand]
     private async Task ToggleActiveAsync(ManagedLeagueRow? row)
     {
         if (!CanWrite || !_gate.IsUnlocked || row is null || IsWorking)
@@ -415,6 +435,7 @@ public partial class LeagueManagementViewModel : ObservableObject
         AdminCount = l.AdminCount,
         UserCount = l.UserCount,
         LiveMatchCount = l.LiveMatchCount,
-        CreatedAtUtc = l.CreatedAtUtc
+        CreatedAtUtc = l.CreatedAtUtc,
+        Subscription = l.Subscription
     };
 }

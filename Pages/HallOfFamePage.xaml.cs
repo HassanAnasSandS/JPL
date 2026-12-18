@@ -1,3 +1,4 @@
+using JPL.Services;
 using JPL.ViewModels;
 
 namespace JPL.Pages;
@@ -5,6 +6,7 @@ namespace JPL.Pages;
 public partial class HallOfFamePage : ContentPage
 {
     private readonly HallOfFameViewModel _vm;
+    private readonly RefreshGate _refresh = new();
 
     public HallOfFamePage(HallOfFameViewModel vm)
     {
@@ -15,6 +17,6 @@ public partial class HallOfFamePage : ContentPage
     protected override void OnAppearing()
     {
         base.OnAppearing();
-        PageSafe.Run(() => _vm.LoadCommand.ExecuteAsync(null));
+        PageSafe.Run(() => _refresh.RunIfStaleAsync(() => _vm.LoadCommand.ExecuteAsync(null), () => string.IsNullOrEmpty(_vm.ErrorMessage)));
     }
 }

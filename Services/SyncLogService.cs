@@ -13,6 +13,21 @@ public interface ISyncLogService
     Task<IReadOnlyList<SyncLogEntry>> GetRecentAsync(int take = 200, CancellationToken ct = default);
     Task ClearAsync(CancellationToken ct = default);
     Task<SyncLogSummary> GetSummaryAsync(CancellationToken ct = default);
+
+    /// <summary>Writes entries that an automatic Sync kept in memory (see <see cref="SyncLogBuffer"/>).</summary>
+    Task WriteBufferedAsync(IReadOnlyList<SyncLogBuffer.Entry> entries, CancellationToken ct = default);
+}
+
+/// <summary>
+/// Automatic Sync runs every few minutes. Their log lines are kept in memory for the run and
+/// written only when the run actually sent or received something, or something went wrong,
+/// so Sync Logs is not flooded with "up to date" entries.
+/// </summary>
+public static class SyncLogBuffer
+{
+    public sealed record Entry(SyncLogLevel Level, string Phase, string Message, string? Detail);
+
+    internal static readonly AsyncLocal<List<Entry>?> Current = new();
 }
 
 public sealed record SyncLogSummary(
@@ -47,9 +62,22 @@ public sealed class SyncLogService : ISyncLogService
     public Task ErrorAsync(string phase, string message, string? detail = null, CancellationToken ct = default)
         => WriteAsync(SyncLogLevel.Error, phase, message, detail, ct);
 
+    public async Task WriteBufferedAsync(IReadOnlyList<SyncLogBuffer.Entry> entries, CancellationToken ct = default)
+    {
+        foreach (var entry in entries)
+            await WriteAsync(entry.Level, entry.Phase, entry.Message, entry.Detail, ct).ConfigureAwait(false);
+    }
+
     private async Task WriteAsync(
         SyncLogLevel level, string phase, string message, string? detail, CancellationToken ct)
     {
+        if (SyncLogBuffer.Current.Value is { } buffer)
+        {
+            lock (buffer)
+                buffer.Add(new SyncLogBuffer.Entry(level, phase, message, detail));
+            return;
+        }
+
         if (_league.CurrentLeagueId is not Guid leagueId || leagueId == Guid.Empty)
             return;
 

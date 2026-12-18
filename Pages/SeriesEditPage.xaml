@@ -9,7 +9,7 @@
              HideSoftInputOnTapped="True">
 
     <ScrollView>
-        <VerticalStackLayout Padding="14" Spacing="12">
+        <VerticalStackLayout Padding="{OnIdiom Phone=14, Default=24}" MaximumWidthRequest="820" Spacing="12">
             <Border Style="{StaticResource CardBorder}" Padding="14">
                 <VerticalStackLayout Spacing="10">
                     <Label Text="Setup" Style="{StaticResource SectionLabel}" />
@@ -59,15 +59,15 @@
                            Style="{StaticResource MutedLabel}"
                            FontSize="12" />
 
-                    <HorizontalStackLayout Spacing="12" jpl:ToggleOnTap.Enable="True">
+                    <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12" jpl:ToggleOnTap.Enable="True">
                         <Switch IsToggled="{Binding LastBatsmanCanBatAsSingleWicket}" VerticalOptions="Center" />
-                        <VerticalStackLayout Spacing="2" VerticalOptions="Center">
+                        <VerticalStackLayout Grid.Column="1" Spacing="2" VerticalOptions="Center">
                             <Label Text="Last batsman can bat as single wicket"
-                                   FontAttributes="Bold" Style="{StaticResource BodyLabel}" />
+                                   FontFamily="OpenSansSemibold" Style="{StaticResource BodyLabel}" />
                             <Label Text="Last remaining batsman continues alone."
                                    Style="{StaticResource MutedLabel}" FontSize="12" />
                         </VerticalStackLayout>
-                    </HorizontalStackLayout>
+                    </Grid>
 
                     <Label Text="Bowler maximum overs" FontSize="12" Style="{StaticResource MutedLabel}" />
                     <Entry Placeholder="0 = no limit"

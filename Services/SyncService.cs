@@ -62,6 +62,13 @@ public interface ISyncService
     /// </summary>
     Task<bool> TrySyncAllNowAsync(CancellationToken ct = default);
 
+    /// <summary>
+    /// Background (automatic) Sync: never waits behind another run, keeps its log lines only
+    /// when something was sent / received or went wrong, skips the heavy repair passes that
+    /// manual Sync runs, never raises a conflict error and reloads list pages only on changes.
+    /// </summary>
+    Task<AutoSyncOutcome> TryAutoSyncAsync(CancellationToken ct = default);
+
     /// <summary>Terminal SYNC_CONFLICT outbox rows waiting for accept-server / keep-local.</summary>
     Task<IReadOnlyList<SyncConflictInfo>> GetConflictsAsync(CancellationToken ct = default);
 
@@ -107,8 +114,49 @@ public interface ISyncService
     Task<HashSet<Guid>> GetPendingSeriesIdsAsync(CancellationToken ct = default);
 }
 
+/// <summary>Result of one automatic Sync attempt (drives the scheduler's back-off).</summary>
+public enum AutoSyncOutcome
+{
+    /// <summary>Not a League Admin on the home league, or no league selected.</summary>
+    NotAllowed,
+    /// <summary>Another Sync (manual or automatic) was already running.</summary>
+    Busy,
+    /// <summary>Server unreachable; nothing was sent.</summary>
+    Offline,
+    /// <summary>Ran; nothing to send and nothing new on the server.</summary>
+    NoChanges,
+    /// <summary>Ran; sent and/or received data.</summary>
+    Changed,
+    /// <summary>Ran but stopped on an error or a conflict (see Sync Logs).</summary>
+    Failed
+}
+
+/// <summary>Process-wide signal raised whenever a local change is queued for Sync.</summary>
+public static class SyncSignals
+{
+    public static event EventHandler? LocalChangeQueued;
+
+    public static void RaiseLocalChangeQueued()
+    {
+        try { LocalChangeQueued?.Invoke(null, EventArgs.Empty); }
+        catch { /* a listener must never break a local save */ }
+    }
+}
+
 public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
 {
+    /// <summary>State of the automatic run on this async flow (null for manual / login Sync).</summary>
+    private sealed class AutoRunState
+    {
+        public int Pushed;
+        public int Pulled;
+        public bool Offline;
+        public bool HadChanges => Pushed > 0 || Pulled > 0;
+    }
+
+    private static readonly AsyncLocal<AutoRunState?> AutoRun = new();
+    private int _guidColumnsNormalized;
+
     private sealed record MatchSyncState(Guid Id, Guid? TournamentId, Guid? TournamentFixtureId,
         Guid? SeriesId, Guid? SeriesFixtureId, MatchStatus Status);
 
@@ -238,6 +286,72 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         }
     }
 
+    public async Task<AutoSyncOutcome> TryAutoSyncAsync(CancellationToken ct = default)
+    {
+        if (!CanSyncCurrentLeague || !_remote.IsEnabled)
+            return AutoSyncOutcome.NotAllowed;
+
+        var stamp = CaptureSession();
+        using var sessionLink = LinkSession(ct);
+        ct = sessionLink.Token;
+
+        if (!await _syncAllGate.WaitAsync(0, ct).ConfigureAwait(false))
+            return AutoSyncOutcome.Busy;
+
+        var state = new AutoRunState();
+        var buffer = new List<SyncLogBuffer.Entry>();
+        var failed = false;
+        BeginSyncAllLock();
+        try
+        {
+            if (!CanSyncCurrentLeague || IsSessionChanged(stamp))
+                return AutoSyncOutcome.NotAllowed;
+
+            AutoRun.Value = state;
+            SyncLogBuffer.Current.Value = buffer;
+            try
+            {
+                await RunSyncAllCoreAsync(stamp, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch (Exception)
+            {
+                // Already logged (buffered) by the run; the scheduler only backs off.
+                failed = true;
+            }
+            finally
+            {
+                AutoRun.Value = null;
+                SyncLogBuffer.Current.Value = null;
+            }
+        }
+        finally
+        {
+            EndSyncAllLock();
+        }
+
+        // Offline runs stay out of the log (the scheduler retries with back-off).
+        var keepLog = !state.Offline
+                      && (state.HadChanges || failed
+                          || buffer.Any(entry => entry.Level is SyncLogLevel.Warn or SyncLogLevel.Error));
+        if (keepLog && !IsSessionChanged(stamp))
+        {
+            List<SyncLogBuffer.Entry> entries;
+            lock (buffer)
+                entries = buffer.ToList();
+            entries.Insert(0, new SyncLogBuffer.Entry(SyncLogLevel.Info, "Auto",
+                "Automatic Sync ran in the background.", null));
+            await _syncLog.WriteBufferedAsync(entries, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        if (state.Offline) return AutoSyncOutcome.Offline;
+        if (failed) return AutoSyncOutcome.Failed;
+        return state.HadChanges ? AutoSyncOutcome.Changed : AutoSyncOutcome.NoChanges;
+    }
+
     private void BeginSyncAllLock()
     {
         Interlocked.Exchange(ref _isSyncing, 1);
@@ -261,12 +375,22 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         // Never hard-gate on Connectivity.NetworkAccess — attempt HTTP and treat
         // OfflineException as "try again later". Local data stays durable either way.
 
+        var auto = AutoRun.Value;
         ThrowIfSessionChanged(stamp, ct);
         await EnsureLocalSyncSchemaAsync(ct).ConfigureAwait(false);
         // Uppercase Guid TEXT breaks EF Find → duplicate PK inserts on pull (Auctions.Id, …).
-        await using (var normalizeDb = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
-            await DbBootstrap.NormalizeGuidTextColumnsForSyncAsync(normalizeDb, ct).ConfigureAwait(false);
+        // This rewrites every Guid column, so the automatic Sync does it once per app run only.
+        if (auto is null || Volatile.Read(ref _guidColumnsNormalized) == 0)
+        {
+            await using (var normalizeDb = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
+                await DbBootstrap.NormalizeGuidTextColumnsForSyncAsync(normalizeDb, ct).ConfigureAwait(false);
+            Interlocked.Exchange(ref _guidColumnsNormalized, 1);
+        }
         await RecoverStuckInFlightAsync(ct).ConfigureAwait(false);
+        // Retrying failed rows / earlier conflicts is a manual-Sync decision: an automatic run
+        // every few minutes would keep re-sending a row the server refuses.
+        if (auto is null)
+            await RequeueMergeableConflictsAsync(ct).ConfigureAwait(false);
 
         if (!_remote.IsEnabled)
         {
@@ -282,6 +406,8 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         // offline run would try to POST every queued change and mark each row as failed.
         if (!await _remote.CheckAvailabilityAsync(ct).ConfigureAwait(false))
         {
+            if (auto is not null)
+                auto.Offline = true;
             await ResetTransientOfflineFailuresAsync(leagueId, ct).ConfigureAwait(false);
             await _syncLog.WarnAsync("Offline", "Sync paused: server is unreachable.",
                 "No queued rows were sent. Local data is safe; try Sync again when the server is available.", ct)
@@ -294,45 +420,65 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         {
             // Ball-by-ball work was drained before lower-priority API queues above.
             ThrowIfSessionChanged(stamp, ct);
-            await _live.FlushPendingAsync(ct).ConfigureAwait(false);
             var localBeforePush = await GetPendingOutboxCountAsync(leagueId, ct).ConfigureAwait(false);
-            await _syncLog.InfoAsync("Push", "Flushing local outbox…",
-                $"{localBeforePush} item(s) queued on this device before push.", ct).ConfigureAwait(false);
-            await FlushMasterDataAsync(ct).ConfigureAwait(false);
-            await FlushAsync(ct).ConfigureAwait(false);
-            await FlushCompletedEventGroupsAsync(ct).ConfigureAwait(false);
-            await ReplayDeferredPullsAsync(ct).ConfigureAwait(false);
-            var localAfterPush = await GetPendingOutboxCountAsync(leagueId, ct).ConfigureAwait(false);
-            var clearedLocally = Math.Max(0, localBeforePush - localAfterPush);
-            await _syncLog.SuccessAsync("Push",
-                $"Local queue after push · {localAfterPush} item(s) remain (started with {localBeforePush}).",
-                $"{clearedLocally} item(s) left the waiting queue during this pass.",
-                ct: ct).ConfigureAwait(false);
+            var pushPaused = false;
+            if (LeagueSubscriptionState.Evaluate(leagueId) is { IsReadOnly: true } expired)
+            {
+                pushPaused = true;
+                // Expired subscription: the server refuses changes, so keep them queued here
+                // (nothing is lost) and still pull so the league stays up to date.
+                await _syncLog.WarnAsync("Push", "Subscription expired — sending paused.",
+                    $"{expired.Message} {localBeforePush} item(s) stay on this device and will be sent after renewal.",
+                    ct).ConfigureAwait(false);
+                await ReplayDeferredPullsAsync(ct).ConfigureAwait(false);
+            }
+            else
+            {
+                await _live.FlushPendingAsync(ct).ConfigureAwait(false);
+                await _syncLog.InfoAsync("Push", "Flushing local outbox…",
+                    $"{localBeforePush} item(s) queued on this device before push.", ct).ConfigureAwait(false);
+                await FlushMasterDataAsync(ct).ConfigureAwait(false);
+                await FlushAsync(ct).ConfigureAwait(false);
+                await FlushCompletedEventGroupsAsync(ct).ConfigureAwait(false);
+                await ReplayDeferredPullsAsync(ct).ConfigureAwait(false);
+                var localAfterPush = await GetPendingOutboxCountAsync(leagueId, ct).ConfigureAwait(false);
+                var clearedLocally = Math.Max(0, localBeforePush - localAfterPush);
+                if (auto is not null)
+                    auto.Pushed += clearedLocally;
+                await _syncLog.SuccessAsync("Push",
+                    $"Local queue after push · {localAfterPush} item(s) remain (started with {localBeforePush}).",
+                    $"{clearedLocally} item(s) left the waiting queue during this pass.",
+                    ct: ct).ConfigureAwait(false);
+            }
             ThrowIfSessionChanged(stamp, ct);
             await _syncLog.InfoAsync("Pull", "Pulling server changes…", ct: ct).ConfigureAwait(false);
-            await PullServerChangesAsync(leagueId, ct).ConfigureAwait(false);
+            var pulled = await PullServerChangesAsync(leagueId, ct).ConfigureAwait(false);
+            if (auto is not null)
+                auto.Pulled += pulled;
             ThrowIfSessionChanged(stamp, ct);
+            if (pushPaused && !LeagueSubscriptionState.IsReadOnly(leagueId))
+            {
+                // The pull just told us the league was renewed — send what was waiting.
+                await _syncLog.InfoAsync("Push", "Subscription renewed — sending queued changes…", ct: ct)
+                    .ConfigureAwait(false);
+                await _live.FlushPendingAsync(ct).ConfigureAwait(false);
+                await FlushMasterDataAsync(ct).ConfigureAwait(false);
+                await FlushAsync(ct).ConfigureAwait(false);
+                await FlushCompletedEventGroupsAsync(ct).ConfigureAwait(false);
+            }
             await ReplayDeferredPullsAsync(ct).ConfigureAwait(false);
             await PruneCompletedOutboxAsync(ct).ConfigureAwait(false);
-            try
-            {
-                using var syncScope = AdminSyncRequestScope.Enter();
-                await _statsCacheWarmer.WarmAsync(ct).ConfigureAwait(false);
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                // Stats cache warm is best-effort (offline, stale cache row, …); never fail a
-                // successful data sync because a cached leaderboard could not be refreshed.
-                await _syncLog.WarnAsync("Stats", "Offline stats cache not refreshed.", ex.Message, ct)
-                    .ConfigureAwait(false);
-            }
+            await RemoveServerOnlyModuleRowsAsync(ct).ConfigureAwait(false);
+            // Statistics are computed on the device from local data (StatsService.Local), so
+            // Sync no longer downloads server-computed leaderboards.
             ThrowIfSessionChanged(stamp, ct);
-            await ThrowIfConflictsPendingAsync(ct).ConfigureAwait(false);
+            // A waiting conflict card is shown by manual Sync; the automatic run does not raise it.
+            if (auto is null)
+                await ThrowIfConflictsPendingAsync(ct).ConfigureAwait(false);
             await _syncLog.SuccessAsync("Done", "Sync completed.", ct: ct).ConfigureAwait(false);
+            // Pulled rows may have been applied with raw SQL — tell list pages to reload.
+            if (auto is null || auto.HadChanges)
+                DataFreshness.Bump();
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested || IsSessionChanged(stamp))
         {
@@ -343,6 +489,8 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         {
             // A connection can disappear after the preflight. Stop this run here; do
             // not walk the remaining outbox rows or continue into the pull/cache phases.
+            if (auto is not null)
+                auto.Offline = true;
             await ResetTransientOfflineFailuresAsync(leagueId, ct).ConfigureAwait(false);
             await _syncLog.WarnAsync("Offline", "Sync paused: server became unreachable.",
                 "Queued local changes remain safe and will retry on the next manual Sync.", ct)
@@ -357,7 +505,51 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         finally
         {
             _pullGate.Release();
+            // Whatever was pulled before a stop (conflict card, offline, error) is already in
+            // SQLite — tell every page to reload instead of showing its old copy for 15 minutes.
+            // An automatic run that changed nothing leaves the open pages alone (no reload flicker).
+            if (auto is null || auto.HadChanges)
+                DataFreshness.Bump();
         }
+    }
+
+    /// <summary>
+    /// Players, teams, formats, tournaments and series are merged field by field on the
+    /// server now, so edits that older app versions parked as conflicts are simply sent
+    /// again. Live scoring rows keep their own automatic handling.
+    /// </summary>
+    private async Task RequeueMergeableConflictsAsync(CancellationToken ct)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var scoring = new[] { nameof(Match), nameof(Innings), nameof(Delivery), nameof(NetSession), nameof(NetDelivery) };
+        var requeued = await db.SyncOutbox
+            .Where(row => row.Status == SyncOutboxStatus.Failed
+                && row.LastError != null
+                && row.LastError.StartsWith("SYNC_CONFLICT:")
+                && !scoring.Contains(row.EntityType))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(row => row.Status, SyncOutboxStatus.Pending)
+                .SetProperty(row => row.AttemptCount, 0)
+                .SetProperty(row => row.LastError, (string?)null)
+                .SetProperty(row => row.ServerPayloadJson, (string?)null), ct)
+            .ConfigureAwait(false);
+        if (requeued > 0)
+            await _syncLog.InfoAsync("Push",
+                $"{requeued} earlier conflict(s) will be sent again and merged on the server.", ct: ct)
+                .ConfigureAwait(false);
+
+        // A row that failed 8 times used to be skipped forever (never sent, and it also
+        // blocked the server's newer copy from being pulled). Every Sync now retries it.
+        var retried = await db.SyncOutbox
+            .Where(row => row.Status == SyncOutboxStatus.Failed
+                && (row.LastError == null || !row.LastError.StartsWith("SYNC_CONFLICT:")))
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(row => row.Status, SyncOutboxStatus.Pending)
+                .SetProperty(row => row.AttemptCount, 0), ct)
+            .ConfigureAwait(false);
+        if (retried > 0)
+            await _syncLog.InfoAsync("Push", $"Retrying {retried} change(s) that failed in an earlier Sync.", ct: ct)
+                .ConfigureAwait(false);
     }
 
     private async Task ResetTransientOfflineFailuresAsync(Guid leagueId, CancellationToken ct)
@@ -739,7 +931,8 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         await Task.CompletedTask.ConfigureAwait(false);
     }
 
-    private async Task PullServerChangesAsync(Guid leagueId, CancellationToken ct)
+    /// <returns>Rows received from the server (snapshot rows + applied changes).</returns>
+    private async Task<int> PullServerChangesAsync(Guid leagueId, CancellationToken ct)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await DbBootstrap.DeduplicateSyncCursorsAsync(db, ct).ConfigureAwait(false);
@@ -758,6 +951,8 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
                 var watermarkPage = await _remote.GetChangesAsync(0, throughSequence: null, take: 1, ct)
                     .ConfigureAwait(false);
                 var entityTypes = (await _remote.GetEntityTypesAsync(ct).ConfigureAwait(false))
+                    // Auction/Drafting, bookings and expenses are read live from the server.
+                    .Where(type => !LiveModules.IsServerOnly(type))
                     .OrderBy(SyncDependencyOrder)
                     .ThenBy(x => x, StringComparer.Ordinal)
                     .ToList();
@@ -829,6 +1024,7 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
                 ? $"Up to date · no new server records · seq {cursor.LastSequence}."
                 : $"Applied {appliedChanges} server change(s) in {pages} page(s) · seq {cursor.LastSequence}.";
         await _syncLog.InfoAsync("Pull", pullMessage, ct: ct).ConfigureAwait(false);
+        return snapshotRows + appliedChanges;
     }
 
     private static async Task<SyncCursor> GetOrCreateSyncCursorAsync(
@@ -918,15 +1114,43 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
                 .ConfigureAwait(false);
             var activeNetSet = activeNetSessions.ToHashSet();
 
+            // Snapshot rows have no change-feed sequence: rows that must wait get synthetic
+            // negative ones (older than every real change) so they are replayed, never lost.
+            long nextSynthetic = 0;
+            async Task DeferSnapshotRowAsync(ApiSyncSnapshotRow row)
+            {
+                if (nextSynthetic == 0)
+                    nextSynthetic = Math.Min(0, await db.SyncDeferredPulls.AsNoTracking()
+                        .Select(x => (long?)x.Sequence).MinAsync(ct).ConfigureAwait(false) ?? 0) - 1;
+                db.SyncDeferredPulls.Add(new SyncDeferredPullItem
+                {
+                    Sequence = nextSynthetic--,
+                    EntityType = row.EntityType,
+                    EntityKeyJson = row.EntityKey,
+                    Operation = row.Operation,
+                    PayloadJson = row.PayloadJson,
+                    DeferredAtUtc = DateTime.UtcNow
+                });
+            }
+
             foreach (var row in rows)
             {
-                var keyValues = ParseKeyValues(db, row.EntityType, row.EntityKey);
-                if (protectedKeys.Contains((row.EntityType, CanonicalSyncKey(row.EntityKey))))
+                if (LiveModules.IsServerOnly(row.EntityType))
                     continue;
+                var keyValues = ParseKeyValues(db, row.EntityType, row.EntityKey);
                 if (ProtectOwnedLiveScoring(row.EntityType, row.PayloadJson, keyValues, activeSet))
                     continue;
                 if (ProtectActiveNetScoring(row.EntityType, row.PayloadJson, keyValues, activeNetSet))
                     continue;
+                if (protectedKeys.Contains((row.EntityType, CanonicalSyncKey(row.EntityKey)))
+                    || (!string.Equals(row.Operation, "Delete", StringComparison.OrdinalIgnoreCase)
+                        && await MustDeferForMissingParentAsync(db, row.EntityType, row.PayloadJson, ct)
+                            .ConfigureAwait(false)))
+                {
+                    // Unsent local edit, or parent not on this device yet: apply it later.
+                    await DeferSnapshotRowAsync(row).ConfigureAwait(false);
+                    continue;
+                }
                 await ApplyRemoteRowAsync(db, row.EntityType, row.EntityKey, row.Operation, row.PayloadJson, ct)
                     .ConfigureAwait(false);
             }
@@ -962,8 +1186,10 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var activeNetSet = activeNetSessions.ToHashSet();
+        var appliedKeys = new List<(string Type, string Key, long Sequence)>();
 
         foreach (var change in changes
+                     .Where(x => !LiveModules.IsServerOnly(x.EntityType))
                      .OrderBy(x => SyncDependencyOrder(x.EntityType))
                      .ThenBy(x => x.Sequence))
         {
@@ -982,7 +1208,11 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
             await ApplyRemoteRowAsync(db, change.EntityType, change.EntityKey, change.Operation, change.PayloadJson, ct)
                 .ConfigureAwait(false);
             await RemoveDeferredPullAsync(db, change.Sequence, ct).ConfigureAwait(false);
+            appliedKeys.Add((change.EntityType, CanonicalSyncKey(change.EntityKey), change.Sequence));
         }
+
+        // An older waiting copy of a row applied above must never be replayed over it later.
+        await RemoveOlderDeferredAsync(db, appliedKeys, ct).ConfigureAwait(false);
 
         await SavePullChangesAsync(db, ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
@@ -1015,6 +1245,25 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         existing.DeferredAtUtc = DateTime.UtcNow;
     }
 
+    private static async Task RemoveOlderDeferredAsync(
+        JplDbContext db, List<(string Type, string Key, long Sequence)> applied, CancellationToken ct)
+    {
+        if (applied.Count == 0)
+            return;
+        var newest = applied.GroupBy(x => (x.Type, x.Key)).ToDictionary(g => g.Key, g => g.Max(x => x.Sequence));
+        var types = newest.Keys.Select(k => k.Type).Distinct().ToList();
+        var candidates = await db.SyncDeferredPulls
+            .Where(row => types.Contains(row.EntityType))
+            .ToListAsync(ct).ConfigureAwait(false);
+        foreach (var row in candidates)
+        {
+            if (newest.TryGetValue((row.EntityType, CanonicalSyncKey(row.EntityKeyJson)), out var seq)
+                && row.Sequence < seq
+                && db.Entry(row).State != EntityState.Deleted)
+                db.SyncDeferredPulls.Remove(row);
+        }
+    }
+
     private static async Task RemoveDeferredPullAsync(JplDbContext db, long sequence, CancellationToken ct)
     {
         var rows = await db.SyncDeferredPulls.Where(row => row.Sequence == sequence).ToListAsync(ct)
@@ -1024,6 +1273,30 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
     }
 
     private async Task ReplayDeferredPullsAsync(CancellationToken ct)
+    {
+        // Each pass handles up to 400 rows; keep going while passes make progress so a big
+        // backlog (first sync of a large league) is never left half applied.
+        // A full sweep walks every waiting row in sequence order, 400 at a time. Another sweep
+        // runs only while the previous one applied something (a parent may have landed).
+        for (var sweep = 0; sweep < 20; sweep++)
+        {
+            var appliedInSweep = 0;
+            long after = long.MinValue;
+            while (true)
+            {
+                var (applied, last, more) = await ReplayDeferredPullsPassAsync(after, ct).ConfigureAwait(false);
+                appliedInSweep += applied;
+                if (!more)
+                    break;
+                after = last;
+            }
+            if (appliedInSweep == 0)
+                return;
+        }
+    }
+
+    private async Task<(int Applied, long LastSequence, bool More)> ReplayDeferredPullsPassAsync(
+        long afterSequence, CancellationToken ct)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
@@ -1043,15 +1316,42 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         var activeNetSet = activeNetSessions.ToHashSet();
 
         var deferred = await db.SyncDeferredPulls
+            .Where(row => row.Sequence > afterSequence)
             .OrderBy(row => row.Sequence)
             .Take(400)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        if (deferred.Count == 0)
+        {
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            return (0, afterSequence, false);
+        }
+        var applied = 0;
+        // Only the newest waiting copy of a row is applied; older ones are dropped.
+        var keyTypes = deferred.Select(row => row.EntityType).Distinct().ToList();
+        var newestByKey = (await db.SyncDeferredPulls.AsNoTracking()
+                .Where(row => keyTypes.Contains(row.EntityType))
+                .Select(row => new { row.EntityType, row.EntityKeyJson, row.Sequence })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .GroupBy(row => (row.EntityType, CanonicalSyncKey(row.EntityKeyJson)))
+            .ToDictionary(group => group.Key, group => group.Max(row => row.Sequence));
 
         foreach (var change in deferred
                      .OrderBy(row => SyncDependencyOrder(row.EntityType))
                      .ThenBy(row => row.Sequence))
         {
+            if (LiveModules.IsServerOnly(change.EntityType))
+            {
+                // Server-only module: nothing to apply on the device any more.
+                db.SyncDeferredPulls.Remove(change);
+                continue;
+            }
+            if (newestByKey.TryGetValue((change.EntityType, CanonicalSyncKey(change.EntityKeyJson)), out var newest)
+                && newest > change.Sequence)
+            {
+                db.SyncDeferredPulls.Remove(change);
+                continue;
+            }
             var keyValues = ParseKeyValues(db, change.EntityType, change.EntityKeyJson);
             if (protectedKeys.Contains((change.EntityType, CanonicalSyncKey(change.EntityKeyJson))))
                 continue;
@@ -1066,11 +1366,44 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
             await ApplyRemoteRowAsync(db, change.EntityType, change.EntityKeyJson, change.Operation, change.PayloadJson, ct)
                 .ConfigureAwait(false);
             db.SyncDeferredPulls.Remove(change);
+            applied++;
         }
 
         await SavePullChangesAsync(db, ct).ConfigureAwait(false);
         await transaction.CommitAsync(ct).ConfigureAwait(false);
         db.ChangeTracker.Clear();
+        return (applied, deferred[^1].Sequence, deferred.Count == 400);
+    }
+
+    /// <summary>
+    /// Auction/Drafting, Venue Bookings and Expenses are handled live on the server now. Once
+    /// every change made before this version has been sent (no pending outbox row of those
+    /// types), their old device copies are deleted. Nothing unsent is ever removed.
+    /// </summary>
+    private async Task RemoveServerOnlyModuleRowsAsync(CancellationToken ct)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var types = LiveModules.ServerOnlyEntityTypes.ToList();
+        var stillQueued = await db.SyncOutbox.AsNoTracking()
+            .AnyAsync(row => types.Contains(row.EntityType) && row.Status != SyncOutboxStatus.Completed, ct)
+            .ConfigureAwait(false);
+        if (stillQueued)
+            return;
+
+        var removed = 0;
+        removed += await db.AuctionLots.IgnoreQueryFilters().ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        removed += await db.AuctionCaptains.IgnoreQueryFilters().ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        removed += await db.Auctions.IgnoreQueryFilters().ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        removed += await db.VenueBookingParticipants.IgnoreQueryFilters().ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        removed += await db.VenueBookings.IgnoreQueryFilters().ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        removed += await db.ExpenseContributions.IgnoreQueryFilters().ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        removed += await db.Expenses.IgnoreQueryFilters().ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        removed += await db.SyncDeferredPulls.Where(row => types.Contains(row.EntityType))
+            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        if (removed > 0)
+            await _syncLog.InfoAsync("Cleanup",
+                $"Removed {removed} old device row(s) of Auction/Drafting, Venue Bookings and Expenses.",
+                "These modules are now read and saved directly on the server.", ct).ConfigureAwait(false);
     }
 
     private async Task PruneCompletedOutboxAsync(CancellationToken ct)
@@ -1206,7 +1539,15 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         if (existing is null)
         {
             if (string.Equals(operation, "Delete", StringComparison.OrdinalIgnoreCase))
-                return;
+            {
+                // Soft-deleted rows are kept (as deleted) so old matches, stats and squads still
+                // find their players / teams on a freshly installed device. Hard deletes: nothing to do.
+                var softDelete = entityType.FindProperty("IsDeleted");
+                if (softDelete?.ClrType != typeof(bool)
+                    || await MustDeferForMissingParentAsync(db, entityTypeName, payloadJson, ct).ConfigureAwait(false))
+                    return;
+                db.Entry(incoming).Property("IsDeleted").CurrentValue = true;
+            }
             if (incoming is ILeagueScoped scoped)
                 scoped.LeagueId = db.CurrentLeagueId;
             db.Add(incoming);
@@ -1595,10 +1936,13 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
     {
         if (incoming is Team team && team.CaptainPlayerId is Guid captainId && captainId != Guid.Empty)
         {
-            var exists = await db.Players.IgnoreQueryFilters()
-                .AsNoTracking()
-                .AnyAsync(player => player.Id == captainId, ct)
-                .ConfigureAwait(false);
+            // The captain may have arrived earlier in this same pull page (tracked, not saved yet).
+            var exists = db.ChangeTracker.Entries<Player>().Any(entry =>
+                             entry.State != EntityState.Deleted && entry.Entity.Id == captainId)
+                         || await db.Players.IgnoreQueryFilters()
+                             .AsNoTracking()
+                             .AnyAsync(player => player.Id == captainId, ct)
+                             .ConfigureAwait(false);
             if (!exists)
                 team.CaptainPlayerId = null;
         }
@@ -1614,33 +1958,33 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
             return entityType switch
             {
                 nameof(TeamPlayer) =>
-                    !await GuidExistsAsync(db.Teams.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "teamId"), ct)
+                    !await GuidExistsAsync(db, db.Teams.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "teamId"), ct)
                         .ConfigureAwait(false)
-                    || !await GuidExistsAsync(db.Players.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "playerId"), ct)
+                    || !await GuidExistsAsync(db, db.Players.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "playerId"), ct)
                         .ConfigureAwait(false),
                 nameof(Innings) =>
-                    !await GuidExistsAsync(db.Matches.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "matchId"), ct)
+                    !await GuidExistsAsync(db, db.Matches.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "matchId"), ct)
                         .ConfigureAwait(false),
                 nameof(Delivery) =>
-                    !await GuidExistsAsync(db.Innings.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "inningsId"), ct)
+                    !await GuidExistsAsync(db, db.Innings.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "inningsId"), ct)
                         .ConfigureAwait(false),
                 nameof(NetDelivery) =>
-                    !await GuidExistsAsync(db.NetSessions.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "sessionId"), ct)
+                    !await GuidExistsAsync(db, db.NetSessions.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "sessionId"), ct)
                         .ConfigureAwait(false),
                 nameof(AuctionCaptain) or nameof(AuctionLot) =>
-                    !await GuidExistsAsync(db.Auctions.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "auctionId"), ct)
+                    !await GuidExistsAsync(db, db.Auctions.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "auctionId"), ct)
                         .ConfigureAwait(false),
                 nameof(TournamentTeam) or nameof(TournamentFixture) =>
-                    !await GuidExistsAsync(db.Tournaments.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "tournamentId"), ct)
+                    !await GuidExistsAsync(db, db.Tournaments.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "tournamentId"), ct)
                         .ConfigureAwait(false),
                 nameof(SeriesFixture) =>
-                    !await GuidExistsAsync(db.Series.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "seriesId"), ct)
+                    !await GuidExistsAsync(db, db.Series.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "seriesId"), ct)
                         .ConfigureAwait(false),
                 nameof(VenueBookingParticipant) =>
-                    !await GuidExistsAsync(db.VenueBookings.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "venueBookingId"), ct)
+                    !await GuidExistsAsync(db, db.VenueBookings.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "venueBookingId"), ct)
                         .ConfigureAwait(false),
                 nameof(ExpenseContribution) =>
-                    !await GuidExistsAsync(db.Expenses.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "expenseId"), ct)
+                    !await GuidExistsAsync(db, db.Expenses.IgnoreQueryFilters(), ReadGuidOrEmpty(root, "expenseId"), ct)
                         .ConfigureAwait(false),
                 _ => false
             };
@@ -1655,11 +1999,17 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         => TryReadGuid(root, name, out var id) ? id : Guid.Empty;
 
     private static async Task<bool> GuidExistsAsync<TEntity>(
-        IQueryable<TEntity> source, Guid id, CancellationToken ct)
+        JplDbContext db, IQueryable<TEntity> source, Guid id, CancellationToken ct)
         where TEntity : class
     {
         if (id == Guid.Empty)
             return false;
+        // A parent added earlier in the same pull page is not saved yet — it still counts.
+        if (db.ChangeTracker.Entries<TEntity>().Any(entry =>
+                entry.State != EntityState.Deleted
+                && entry.Property("Id").CurrentValue is Guid trackedId
+                && trackedId == id))
+            return true;
         // Prefer Find-style equality on Id via EF property; entities all use Guid Id.
         return await source.AnyAsync(entity => EF.Property<Guid>(entity, "Id") == id, ct)
             .ConfigureAwait(false);
@@ -1965,7 +2315,9 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
 
     public void RequestSyncNow()
     {
-        // Local edits stay queued. Only explicit login bootstrap or manual Sync may send them.
+        // Never syncs inline: the automatic Sync scheduler debounces this signal and runs in
+        // the background (paused while scoring / editing). Manual Sync stays on Sync Logs.
+        SyncSignals.RaiseLocalChangeQueued();
     }
 
     public Task FlushAsync(CancellationToken ct = default)
@@ -1982,6 +2334,10 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         ct = sessionLink.Token;
 
         await _gate.WaitAsync(ct).ConfigureAwait(false);
+        // Rows the server refused in this run. They are skipped (not retried in a loop) so one
+        // bad row never stops players / teams / tournaments queued after it from being sent.
+        var refusedThisRun = new HashSet<Guid>();
+        var refusedEntities = new HashSet<(string Type, Guid Id)>();
         try
         {
             while (true)
@@ -2002,9 +2358,12 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
 
                 // Terminal conflicts must not block unrelated entity types (1 server, many clients).
                 var retryable = unresolved
-                    .Where(row => row.Status == SyncOutboxStatus.Pending
-                        || row.Status == SyncOutboxStatus.InFlight
-                        || (row.Status == SyncOutboxStatus.Failed && row.AttemptCount < 8))
+                    .Where(row => !refusedThisRun.Contains(row.Id)
+                        // Later edits of a refused row must wait for it (keeps edits in order).
+                        && !refusedEntities.Contains((row.EntityType, row.EntityId))
+                        && (row.Status == SyncOutboxStatus.Pending
+                            || row.Status == SyncOutboxStatus.InFlight
+                            || (row.Status == SyncOutboxStatus.Failed && row.AttemptCount < 8)))
                     .ToList();
                 if (retryable.Count == 0)
                     break;
@@ -2095,7 +2454,12 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
                             row.LastError = ex.Message.Length > 400 ? ex.Message[..400] : ex.Message;
                         }
                         batchFailed = true;
-                        break; // Never publish later rows in this dependency band until this change is accepted or resolved.
+                        refusedThisRun.Add(row.Id);
+                        refusedEntities.Add((row.EntityType, row.EntityId));
+                        await _syncLog.WarnAsync("Push",
+                            $"{row.EntityType} could not be sent — it stays queued on this device.",
+                            row.LastError ?? ex.Message, ct).ConfigureAwait(false);
+                        break; // Re-plan: the rest of this band is sent in the next loop pass.
                     }
                 }
 
@@ -2109,8 +2473,6 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
                 }
 
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
-                if (batchFailed)
-                    break;
             }
         }
         finally

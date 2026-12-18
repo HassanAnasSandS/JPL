@@ -60,4 +60,43 @@ public static class ScoringOwnership
         match.StartedByUserId ??= userId;
         match.StartedOnDeviceId ??= DeviceInstall.Id;
     }
+
+    public const string NetsOtherAccountMessage =
+        "Only the admin account that started this nets session can continue or edit it. You can view the scorecard.";
+
+    public const string NetsOtherDeviceMessage =
+        "This nets session can only be continued on the device where it was started. You can view the scorecard.";
+
+    /// <summary>Same admin + same device rule for Net Practice sessions.</summary>
+    public static bool IsOwner(NetSession session, IAuthService auth)
+    {
+        if (!auth.CanWrite)
+            return false;
+        var userId = auth.Current?.UserId;
+        if (userId is null)
+            return false;
+        if (session.StartedByUserId is Guid uid && uid != userId)
+            return false;
+        if (session.StartedOnDeviceId is Guid did && did != DeviceInstall.Id)
+            return false;
+        return true;
+    }
+
+    public static void EnsureOwner(NetSession session, IAuthService auth)
+    {
+        auth.EnsureCanWrite();
+        if (session.StartedByUserId is Guid uid && auth.Current?.UserId != uid)
+            throw new InvalidOperationException(NetsOtherAccountMessage);
+        if (session.StartedOnDeviceId is Guid did && did != DeviceInstall.Id)
+            throw new InvalidOperationException(NetsOtherDeviceMessage);
+    }
+
+    public static void Stamp(NetSession session, IAuthService auth)
+    {
+        var userId = auth.Current?.UserId;
+        if (userId is null)
+            return;
+        session.StartedByUserId ??= userId;
+        session.StartedOnDeviceId ??= DeviceInstall.Id;
+    }
 }

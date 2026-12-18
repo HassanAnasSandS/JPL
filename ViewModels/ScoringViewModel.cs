@@ -27,8 +27,6 @@ public partial class ScoringViewModel : ObservableObject
     /// <summary>Striker / non-striker only — run-out "who is out" picker.</summary>
     public ObservableCollection<SquadPlayer> CreaseBatters { get; } = new();
     public ObservableCollection<SquadPlayer> PlayerPickOptions { get; } = new();
-    public ObservableCollection<BattingCardRow> BattingCard { get; } = new();
-    public ObservableCollection<BowlingCardRow> BowlingCard { get; } = new();
     public ObservableCollection<OverBallChip> ThisOverBalls { get; } = new();
     public ObservableCollection<SelectOption<ExtraType>> ExtraOptions { get; } = new();
     public ObservableCollection<SelectOption<WicketType>> WicketOptions { get; } = new();
@@ -45,18 +43,8 @@ public partial class ScoringViewModel : ObservableObject
     [ObservableProperty] private string situationText = string.Empty;
     [ObservableProperty] private string battingTeamName = string.Empty;
     [ObservableProperty] private string bowlingTeamName = string.Empty;
-    [ObservableProperty] private string sidesText = string.Empty;
-    [ObservableProperty] private string squadHint = string.Empty;
-    [ObservableProperty] private string duelText = "Select striker & bowler";
     [ObservableProperty] private string thisOverLabel = "This over";
-    [ObservableProperty] private bool hasThisOverBalls;
-    [ObservableProperty] private bool showThisOverEmpty = true;
-    [ObservableProperty] private string extrasText = "Extras 0";
     [ObservableProperty] private string scorecardTotalText = "0/0";
-    [ObservableProperty] private string didNotBatText = string.Empty;
-    [ObservableProperty] private string didNotBowlText = string.Empty;
-    [ObservableProperty] private string scorecardHeaderText = "Innings";
-    [ObservableProperty] private string scorecardSubHeaderText = string.Empty;
     [ObservableProperty] private int inningsNumber = 1;
     [ObservableProperty] private string chaseNeedText = string.Empty;
     [ObservableProperty] private string currentRunRateText = "-";
@@ -97,8 +85,6 @@ public partial class ScoringViewModel : ObservableObject
 
     public bool ShowNonStrikerPicker => !IsLastBatsmanAlone;
     public bool CanScoreBalls => CanWrite && !IsTargetAchieved && !IsBusy && !IsPlayerPickModalVisible;
-    public bool HasDidNotBat => !string.IsNullOrWhiteSpace(DidNotBatText);
-    public bool HasDidNotBowl => !string.IsNullOrWhiteSpace(DidNotBowlText);
 
     private Guid _matchId;
     private bool _isTournamentMatch;
@@ -107,12 +93,11 @@ public partial class ScoringViewModel : ObservableObject
     private bool _isScoringBall;
     /// <summary>Drops re-entrant run-pad taps without flipping IsBusy — the pad never greys out mid-over.</summary>
     private int _scoreGate;
+    /// <summary>Match setting from the last scoring context; 0 = no limit.</summary>
+    private int _bowlerMaxOvers;
     /// <summary>Full batting/bowling card refresh every N legal balls (plus wicket/over end).</summary>
     private int _ballsSinceFullCard;
     private TaskCompletionSource<SquadPlayer?>? _playerPickTcs;
-
-    partial void OnDidNotBatTextChanged(string value)
-        => OnPropertyChanged(nameof(HasDidNotBat));
 
     partial void OnIsLiveTelecastChanged(bool value)
         => OnPropertyChanged(nameof(ShowLiveStreamCard));
@@ -126,9 +111,6 @@ public partial class ScoringViewModel : ObservableObject
         OnPropertyChanged(nameof(LiveStreamButtonText));
         OnPropertyChanged(nameof(LiveStreamStatusText));
     }
-
-    partial void OnDidNotBowlTextChanged(string value)
-        => OnPropertyChanged(nameof(HasDidNotBowl));
 
     partial void OnIsLastBatsmanAloneChanged(bool value)
     {
@@ -241,7 +223,6 @@ public partial class ScoringViewModel : ObservableObject
             FormatHint = string.Empty;
             BattingTeamName = string.Empty;
             BowlingTeamName = string.Empty;
-            SidesText = string.Empty;
             return;
         }
 
@@ -273,10 +254,6 @@ public partial class ScoringViewModel : ObservableObject
         BattingTeamName = ctx.BattingTeamName;
         BowlingTeamName = ctx.BowlingTeamName;
         InningsNumber = ctx.InningsNumber;
-        ScorecardHeaderText = $"Innings {ctx.InningsNumber} — {ctx.BattingTeamName}";
-        ScorecardSubHeaderText = $"vs {ctx.BowlingTeamName}";
-        SidesText = $"Batting: {ctx.BattingTeamName}  ·  Bowling: {ctx.BowlingTeamName}";
-        SquadHint = $"{ctx.TeamAName} vs {ctx.TeamBName} · available batters {Batters.Count} · bowlers {Bowlers.Count} · fielders {Fielders.Count}";
         CanEndInnings = CanWrite;
 
         var snap = await _matches.GetLiveSnapshotAsync(_matchId).ConfigureAwait(true);
@@ -365,9 +342,6 @@ public partial class ScoringViewModel : ObservableObject
         BattingTeamName = ctx.BattingTeamName;
         BowlingTeamName = ctx.BowlingTeamName;
         InningsNumber = ctx.InningsNumber;
-        ScorecardHeaderText = $"Innings {ctx.InningsNumber} — {ctx.BattingTeamName}";
-        ScorecardSubHeaderText = $"vs {ctx.BowlingTeamName}";
-        SquadHint = $"{ctx.TeamAName} vs {ctx.TeamBName} · available batters {Batters.Count} · bowlers {Bowlers.Count} · fielders {Fielders.Count}";
 
         Striker = keepStrikerId is Guid sid
             ? Batters.FirstOrDefault(p => p.Id == sid)
@@ -397,12 +371,22 @@ public partial class ScoringViewModel : ObservableObject
             DismissedPlayer = Striker;
     }
 
+    /// <summary>Reload only the bowler list (end of over / limit reached); batters stay untouched.</summary>
+    private async Task RefreshAvailableBowlersAsync()
+    {
+        var ctx = await _matches.GetScoringContextAsync(_matchId).ConfigureAwait(true);
+        if (ctx is null) return;
+        ApplyBowlersFromContext(ctx);
+        FormatHint = ctx.FormatHint;
+    }
+
     /// <summary>
     /// Refresh bowler picker from scoring context — bowlers who hit max overs are omitted
     /// (same idea as dismissed batsmen leaving the batter list).
     /// </summary>
     private void ApplyBowlersFromContext(ScoringContext ctx)
     {
+        _bowlerMaxOvers = ctx.BowlerMaxOvers;
         var keepBowlerId = Bowler?.Id;
         ReplaceIfChanged(Bowlers, ctx.Bowlers);
 
@@ -485,10 +469,15 @@ public partial class ScoringViewModel : ObservableObject
         UpdateWicketUiFlags();
     }
 
-    partial void OnSelectedWicketOptionChanged(SelectOption<WicketType>? value) => UpdateWicketUiFlags();
+    partial void OnSelectedWicketOptionChanged(SelectOption<WicketType>? value)
+    {
+        OnPropertyChanged(nameof(WicketIndex));
+        UpdateWicketUiFlags();
+    }
 
     private void UpdateWicketUiFlags()
     {
+        OnPropertyChanged(nameof(PadHint));
         var type = SelectedWicketOption?.Value ?? WicketType.None;
         NeedsFielder = IsDroppedCatch
             || (IsWicket && type is WicketType.Caught or WicketType.RunOut or WicketType.Stumped);
@@ -694,12 +683,17 @@ public partial class ScoringViewModel : ObservableObject
                 _ballsSinceFullCard++;
             var needFullCard = dismissedId is not null
                                || justCompletedOver
-                               || BattingCard.Count == 0
+                               || _card is null
                                || _ballsSinceFullCard >= 6;
             if (needFullCard)
             {
                 _ballsSinceFullCard = 0;
                 await RefreshScorecardAsync().ConfigureAwait(true);
+            }
+            else
+            {
+                // Batter and bowler figures follow every ball; nothing waits for them.
+                _ = RefreshScorecardAsync();
             }
 
             if (snap?.InningsOversComplete == true)
@@ -715,9 +709,23 @@ public partial class ScoringViewModel : ObservableObject
             }
             else if (justCompletedOver)
             {
+                // A bowler who just finished the maximum overs must leave the list before the pick.
+                await RefreshAvailableBowlersAsync().ConfigureAwait(true);
                 // Next over needs a bowler pick (previous bowler excluded when alternatives exist).
-                await PromptNextBowlerAsync(previousBowlerId).ConfigureAwait(true);
+                await PromptNextBowlerAsync(previousBowlerId, $"Over complete ({ScoreText}) — select next bowler")
+                    .ConfigureAwait(true);
             }
+        }
+        catch (BowlerOversCompleteException ex)
+        {
+            // Limit reached mid-over (shared over) or a stale pick: the ball was not saved.
+            var cappedId = Bowler?.Id ?? Guid.Empty;
+            try
+            {
+                await RefreshAvailableBowlersAsync().ConfigureAwait(true);
+                await PromptNextBowlerAsync(cappedId, ex.Message).ConfigureAwait(true);
+            }
+            catch (Exception refreshEx) { ErrorMessage = refreshEx.Message; }
         }
         catch (Exception ex) { ErrorMessage = ex.Message; }
         finally
@@ -800,12 +808,14 @@ public partial class ScoringViewModel : ObservableObject
     }
 
     /// <summary>After a completed over, force selection of the next bowler via in-page modal.</summary>
-    private async Task PromptNextBowlerAsync(Guid previousBowlerId)
+    private async Task PromptNextBowlerAsync(Guid previousBowlerId, string title)
     {
         if (Bowlers.Count == 0)
         {
             Bowler = null;
-            ErrorMessage = "No bowlers available — select a bowler to continue.";
+            ErrorMessage = _bowlerMaxOvers > 0
+                ? $"Every bowler has completed the maximum {_bowlerMaxOvers} over(s) — end this innings."
+                : "No bowlers available — select a bowler to continue.";
             return;
         }
 
@@ -814,7 +824,7 @@ public partial class ScoringViewModel : ObservableObject
             candidates = Bowlers.ToList();
 
         var selected = await ShowPlayerPickAsync(
-                $"Over complete ({ScoreText}) — select next bowler",
+                title,
                 "Previous bowler is hidden when another bowler is available. Scoring stays paused until you choose.",
                 candidates)
             .ConfigureAwait(true);
@@ -1164,11 +1174,7 @@ public partial class ScoringViewModel : ObservableObject
         ThisOverBalls.Clear();
         foreach (var mark in snap?.ThisOver ?? Array.Empty<OverBallMark>())
             ThisOverBalls.Add(OverBallChip.From(mark));
-        HasThisOverBalls = ThisOverBalls.Count > 0;
-        ShowThisOverEmpty = !HasThisOverBalls;
-        ThisOverLabel = HasThisOverBalls
-            ? $"This over · {ThisOverBalls.Count} ball{(ThisOverBalls.Count == 1 ? "" : "s")}"
-            : "This over";
+        ThisOverLabel = ThisOverBalls.Count > 0 ? "This over" : "This over: no balls yet";
 
         if (snap is { IsChase: true, RunsRequired: int need })
         {
@@ -1197,50 +1203,9 @@ public partial class ScoringViewModel : ObservableObject
         }
     }
 
-    private async Task RefreshScorecardAsync()
-    {
-        var card = await _matches.GetLiveScorecardAsync(
-            _matchId,
-            Striker?.Id,
-            NonStriker?.Id).ConfigureAwait(true);
-
-        BattingCard.Clear();
-        BowlingCard.Clear();
-        ThisOverBalls.Clear();
-        if (card is null)
-        {
-            ExtrasText = "Extras 0";
-            ScorecardTotalText = "0/0";
-            DidNotBatText = string.Empty;
-            DidNotBowlText = string.Empty;
-            HasThisOverBalls = false;
-            ShowThisOverEmpty = true;
-            ThisOverLabel = "This over";
-            return;
-        }
-
-        foreach (var row in card.Batting)
-            BattingCard.Add(row);
-        foreach (var row in card.Bowling)
-            BowlingCard.Add(row);
-        foreach (var mark in card.ThisOver ?? Array.Empty<OverBallMark>())
-            ThisOverBalls.Add(OverBallChip.From(mark));
-        HasThisOverBalls = ThisOverBalls.Count > 0;
-        ShowThisOverEmpty = !HasThisOverBalls;
-        ThisOverLabel = HasThisOverBalls
-            ? $"This over · {ThisOverBalls.Count} ball{(ThisOverBalls.Count == 1 ? "" : "s")}"
-            : "This over";
-        ExtrasText = $"Extras {card.Extras}";
-        ScorecardTotalText = $"{card.TotalRuns}/{card.Wickets}";
-        DidNotBatText = card.DidNotBatText;
-        DidNotBowlText = card.DidNotBowlText;
-    }
-
     private Task RefreshDuelAsync()
     {
-        DuelText = Striker is null || Bowler is null
-            ? "Select striker & bowler"
-            : $"{Striker.DisplayName}  vs  {Bowler.DisplayName}";
+        UpdateFigures();
         return Task.CompletedTask;
     }
 
