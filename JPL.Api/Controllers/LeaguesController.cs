@@ -48,9 +48,12 @@ public sealed class LeaguesController : ControllerBase
     {
         (skip, take) = Paging.Clamp(skip, take);
         await using var db = _dbs.CreateMaster();
+        // Read every active league WITHOUT its logo bytes (they made this call take seconds);
+        // logos are loaded below for the requested page only.
         var list = await db.Leagues.AsNoTracking()
             .Where(l => l.IsActive)
             .OrderBy(l => l.Name)
+            .Select(l => new League { Id = l.Id, Name = l.Name, IsActive = l.IsActive, CreatedAtUtc = l.CreatedAtUtc })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         var userCounts = await LeagueNameDeduper.LoadUserCountsAsync(db, ct).ConfigureAwait(false);
@@ -60,6 +63,17 @@ public sealed class LeaguesController : ControllerBase
             list = list.Where(l => l.Name.Contains(like, StringComparison.OrdinalIgnoreCase)).ToList();
         var total = list.Count;
         list = list.Skip(skip).Take(take).ToList();
+        if (images && list.Count > 0)
+        {
+            var ids = list.Select(l => l.Id).ToList();
+            var logos = await db.Leagues.AsNoTracking()
+                .Where(l => ids.Contains(l.Id))
+                .Select(l => new { l.Id, l.ImageBytes })
+                .ToDictionaryAsync(x => x.Id, x => x.ImageBytes, ct)
+                .ConfigureAwait(false);
+            foreach (var l in list)
+                l.ImageBytes = logos.GetValueOrDefault(l.Id);
+        }
         var live = await db.LeagueLiveIndexes.AsNoTracking()
             .ToDictionaryAsync(x => x.LeagueId, ct)
             .ConfigureAwait(false);
@@ -90,12 +104,15 @@ public sealed class LeaguesController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<LeagueDto>> Get(Guid id, CancellationToken ct)
+    public async Task<ActionResult<LeagueDto>> Get(Guid id, bool images = true, CancellationToken ct = default)
     {
         await using var db = _dbs.CreateMaster();
-        var league = await db.Leagues.AsNoTracking()
-            .FirstOrDefaultAsync(l => l.Id == id, ct)
-            .ConfigureAwait(false);
+        // images=false: the website shows the logo from /logo, so skip the bytes here.
+        var league = images
+            ? await db.Leagues.AsNoTracking().FirstOrDefaultAsync(l => l.Id == id, ct).ConfigureAwait(false)
+            : await db.Leagues.AsNoTracking().Where(l => l.Id == id)
+                .Select(l => new League { Id = l.Id, Name = l.Name, IsActive = l.IsActive, CreatedAtUtc = l.CreatedAtUtc })
+                .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (league is null)
             return NotFound();
         var live = await db.LeagueLiveIndexes.AsNoTracking()

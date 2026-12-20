@@ -2212,6 +2212,19 @@ public partial class AuctionEditViewModel : ObservableObject
 
     private void RelocateSetupLot(AuctionLotEditor lot, string from, string to)
     {
+        // The group Picker raises this from inside its SelectedIndex change. Moving the lot
+        // to another group's list right away removes that Picker from the layout while the
+        // change is still in flight, and the Picker then reads an item from its emptied list
+        // (ArgumentOutOfRangeException). Move it once the Picker has finished.
+        Microsoft.Maui.ApplicationModel.MainThread.BeginInvokeOnMainThread(() =>
+        {
+            if (string.Equals((lot.GroupName ?? string.Empty).Trim(), to.Trim(), StringComparison.OrdinalIgnoreCase))
+                RelocateSetupLotNow(lot, from, to);
+        });
+    }
+
+    private void RelocateSetupLotNow(AuctionLotEditor lot, string from, string to)
+    {
         if (!IsAdvanceDrafting || GroupedSetupLots.Count == 0)
             return;
         from = (from ?? string.Empty).Trim();

@@ -24,7 +24,12 @@ async function get(path, params, opt = {}) {
     if (Array.isArray(v)) v.forEach(x => qs.append(k, x)); else qs.append(k, v);
   }
   const url = `${API}/${opt.global ? '' : C.lid + '/'}${path}${qs.toString() ? '?' + qs : ''}`;
-  const r = await fetch(url, { signal: opt.signal || viewCtl.signal, headers: { Accept: 'application/json' } });
+  let r;
+  for (let attempt = 0; ; attempt++) {   // the server sometimes answers 5xx under load: try again once
+    r = await fetch(url, { signal: opt.signal || viewCtl.signal, headers: { Accept: 'application/json' } });
+    if (r.status < 500 || attempt >= 1) break;
+    await new Promise(ok => setTimeout(ok, 800));
+  }
   if (r.status === 404 && opt.allow404) return null;
   if (!r.ok) {
     let msg = `Could not load (${r.status}).`;
@@ -33,6 +38,11 @@ async function get(path, params, opt = {}) {
   }
   return r.json();
 }
+/* last good answer kept in localStorage: pages paint at once, then refresh */
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem('c360:' + k)); } catch { return null; } },
+  set(k, v) { try { localStorage.setItem('c360:' + k, JSON.stringify(v)); } catch { } }
+};
 const img = {
   player: id => `${API}/${C.lid}/players/${id}/image`,
   team: id => `${API}/${C.lid}/teams/${id}/image`,
@@ -42,8 +52,8 @@ const img = {
 /* league-level caches (cleared when the league changes) */
 const cache = {};
 function cached(key, f) { return cache[key] ??= f().catch(e => { delete cache[key]; throw e; }); }
-const photoIds = () => cached('photos', async () => new Set(await get('players/photos').catch(() => [])));
-const teamPhotoIds = () => cached('tphotos', async () => new Set(await get('teams/photos').catch(() => [])));
+const photoIds = () => cached('photos', async () => new Set(await get('players/photos', null, { signal: new AbortController().signal }).catch(() => [])));
+const teamPhotoIds = () => cached('tphotos', async () => new Set(await get('teams/photos', null, { signal: new AbortController().signal }).catch(() => [])));
 const formats = () => cached('formats', () => get('formats').then(r => (r || []).filter(f => !f.isDeleted)));
 const filterOptions = () => cached('fopts', () => get('stats/filter-options'));
 const venues = () => cached('venues', () => get('venues').then(r => (r || []).filter(v => !v.isDeleted)).catch(() => []));
@@ -91,31 +101,41 @@ const I = {
 };
 const icon = (k, w = 19) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[k] || ''}</svg>`;
 
-/* ── shell ── */
+/* ── shell: top header, league banner + section tabs, mobile bottom tabs + "more" sheet, footer ── */
+const WA = 'https://wa.me/923222857730';
 const NAV = [
-  ['PLAY', [['matches', 'Matches'], ['nets', 'Nets Practice'], ['tournaments', 'Tournaments'], ['series', 'Series'], ['auctions', 'Auction/Drafting']]],
-  ['SQUAD', [['players', 'Players'], ['teams', 'Teams']]],
-  ['INSIGHTS', [['stats', 'Statistics'], ['rankings', 'Rankings'], ['halloffame', 'Hall of Fame'], ['strength', 'Strength Meter']]]
+  ['matches', 'Matches'], ['tournaments', 'Tournaments'], ['series', 'Series'], ['players', 'Players'], ['teams', 'Teams'],
+  ['stats', 'Statistics'], ['rankings', 'Rankings'], ['halloffame', 'Hall of Fame'], ['strength', 'Strength Meter'],
+  ['nets', 'Nets Practice'], ['auctions', 'Auction/Drafting']
 ];
 const TABS = [['matches', 'Matches'], ['players', 'Players'], ['stats', 'Stats'], ['rankings', 'Rankings']];
+const lgLogo = (cls, name) => `<img class="${cls}" src="${img.league(C.lid)}" alt="" onerror="this.outerHTML='<div class=&quot;${cls} ph&quot;>${esc(initials(name))}</div>'">`;
 function shell() {
   document.body.innerHTML = `
   <div class="app" id="app">
-    <aside class="side">
-      <div class="brand" data-go="#/"><img src="/web/logo.webp" alt=""><div><b>Cric360</b><span>Live · Score · Stats</span></div></div>
-      <div id="lgbox"></div>
-      <nav class="nav" id="nav"></nav>
-      <div class="foot">Viewing as guest · read only</div>
-    </aside>
-    <div class="scrim" id="scrim"></div>
-    <main class="main">
-      <header class="top"><button class="burger" id="burger" aria-label="Menu">${icon('menu', 22)}</button><div class="grow"><h1 id="title">Cric360</h1><div class="sub" id="subtitle"></div></div><div id="topx"></div></header>
-      <div class="content" id="view"></div>
-    </main>
+    <header class="hdr"><div class="wrapx">
+      <a class="brand" href="#/"><img src="/web/logo.webp" alt=""><b>Cric<i>360</i></b></a>
+      <nav class="hnav" id="hnav"></nav>
+      <div id="lgchip" class="hsp" style="display:flex;min-width:0"></div>
+      <a class="hcta" href="${WA}" target="_blank" rel="noopener">${icon('tournaments', 17)}<span class="tx">Register your league</span><span class="tx2 hidden">Register</span></a>
+    </div></header>
+    <div id="lghead"></div>
+    <main class="main"><div class="content">
+      <div class="phead" id="phead"><div class="grow"><h1 id="title">Cric360</h1><div class="sub" id="subtitle"></div></div><div id="topx"></div></div>
+      <div id="view"></div>
+    </div></main>
+    <footer class="sfoot">
+      <div class="wrapx">
+        <div style="max-width:340px"><a class="brand" href="#/"><img src="/web/logo.webp" alt=""><b>Cric<i>360</i></b></a><div>Live scores, scorecards, player stats and rankings for every league. Built for school, gully, office, friends and city leagues.</div></div>
+        <div><h6>EXPLORE</h6><a href="#/">All leagues</a><a href="#/#features">Features</a><a href="#/#how">How it works</a></div>
+        <div><h6>RUN A LEAGUE</h6><a href="${WA}" target="_blank" rel="noopener">WhatsApp 0322 2857730</a><span style="display:block;margin:6px 0">@official.cric360</span><a href="/privacy.html">Privacy policy</a></div>
+      </div>
+      <div class="wrapx bt">© ${new Date().getFullYear()} Cric360 · Viewing as guest, read only</div>
+    </footer>
     <nav class="tabbar" id="tabbar"></nav>
+    <div class="sheet" id="sheet"><div class="pnl"><div class="grab"></div><div class="gr" id="sheetgr"></div></div></div>
   </div>`;
-  $('#burger').onclick = () => $('#app').classList.toggle('open');
-  $('#scrim').onclick = () => $('#app').classList.remove('open');
+  $('#sheet').onclick = e => { if (e.target.id === 'sheet' || e.target.closest('a')) $('#sheet').classList.remove('open'); };
   document.addEventListener('click', e => {
     const g = e.target.closest('[data-go]');
     if (g) { e.preventDefault(); location.hash = g.dataset.go; }
@@ -123,17 +143,21 @@ function shell() {
 }
 function paintShell(section) {
   const inLeague = !!C.lid;
-  $('#lgbox').innerHTML = inLeague && C.league ? `<div class="lgbox" data-go="#/"><img class="lg" src="${img.league(C.lid)}" onerror="this.style.visibility='hidden'" alt=""><div class="t"><b>${esc(C.league.name)}</b><span>Selected league</span></div><span class="sw">Switch</span></div>` : '';
-  $('#nav').innerHTML = !inLeague
-    ? `<h6>CRIC360</h6><a class="on" href="#/">${icon('home')}Leagues</a>`
-    : `<a href="#/" class="${section === 'home' ? 'on' : ''}">${icon('home')}All leagues</a>` + NAV.map(([h, items]) => `<h6>${h}</h6>` + items.map(([k, t]) => `<a href="#/l/${C.lid}/${k}" class="${section === k ? 'on' : ''}">${icon(k)}${t}</a>`).join('')).join('');
-  $('#tabbar').innerHTML = !inLeague
-    ? `<a href="#/" class="on">${icon('home', 22)}Leagues</a>`
-    : TABS.map(([k, t]) => `<a href="#/l/${C.lid}/${k}" class="${section === k ? 'on' : ''}">${icon(k, 22)}${t}</a>`).join('') + `<a href="#" id="tabmore">${icon('more', 22)}More</a>`;
-  const m = $('#tabmore'); if (m) m.onclick = e => { e.preventDefault(); $('#app').classList.add('open'); };
+  document.body.classList.toggle('home', !inLeague);
+  document.body.classList.toggle('inleague', inLeague);
+  $('#hnav').innerHTML = inLeague ? '' : `<a href="#/#leagues">Leagues</a><a href="#/#features">Features</a><a href="#/#how">How it works</a><a href="#/#for">Who it's for</a>`;
+  $('#hnav').style.display = inLeague ? 'none' : '';
+  $('#lgchip').innerHTML = inLeague && C.league ? `<a class="lgchip" href="#/" title="Switch league">${lgLogo('lgi', C.league.name)}<b>${esc(C.league.name)}</b><span>Switch ▾</span></a>` : '';
+  $('#lghead').innerHTML = !inLeague ? '' : `
+    <section class="lhead"><div class="wrapx">${lgLogo('lg', C.league?.name || 'L')}<div class="grow"><div class="k">Cricket league · Live on Cric360</div><h2 class="ellip">${esc(C.league?.name || 'League')}</h2><div class="m">${C.league?.createdAtUtc ? 'On Cric360 since ' + esc(fmtDate(C.league.createdAtUtc)) + ' · ' : ''}Live scores, scorecards, players and records</div></div></div></section>
+    <nav class="ltabs"><div class="wrapx">${NAV.map(([k, t]) => `<a href="#/l/${C.lid}/${k}" class="${section === k ? 'on' : ''}">${icon(k, 17)}${t}</a>`).join('')}</div></nav>`;
+  const on = $('.ltabs a.on'); if (on) on.scrollIntoView({ block: 'nearest', inline: 'center' });
+  $('#tabbar').innerHTML = !inLeague ? '' : TABS.map(([k, t]) => `<a href="#/l/${C.lid}/${k}" class="${section === k ? 'on' : ''}">${icon(k, 22)}${t}</a>`).join('') + `<a href="#" id="tabmore" class="${TABS.some(t => t[0] === section) ? '' : 'on'}">${icon('more', 22)}More</a>`;
+  $('#sheetgr').innerHTML = inLeague ? NAV.map(([k, t]) => `<a href="#/l/${C.lid}/${k}" class="${section === k ? 'on' : ''}"><span>${icon(k, 22)}</span>${t}</a>`).join('') + `<a href="#/"><span>${icon('home', 22)}</span>All leagues</a>` : '';
+  const m = $('#tabmore'); if (m) m.onclick = e => { e.preventDefault(); $('#sheet').classList.add('open'); };
 }
 function setTop(title, sub = '', extra = '') {
-  $('#title').textContent = title; $('#subtitle').textContent = sub; $('#topx').innerHTML = extra;
+  $('#title').textContent = title; $('#subtitle').textContent = sub === C.league?.name ? '' : sub; $('#topx').innerHTML = extra;
   document.title = title + (C.league ? ` · ${C.league.name}` : '') + ' · Cric360';
 }
 const backBtn = (href, label = 'Back') => `<button class="back" data-go="${href}">← ${esc(label)}</button>`;
@@ -141,27 +165,35 @@ const backBtn = (href, label = 'Back') => `<button class="back" data-go="${href}
 /* ── router ── */
 const ROUTES = {};
 function route(name, f) { ROUTES[name] = f; }
+let navGen = 0;
 async function router() {
-  viewCtl.abort(); viewCtl = new AbortController();
-  $('#app').classList.remove('open');
-  const parts = location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
+  viewCtl.abort(); viewCtl = new AbortController(); const myNav = ++navGen;
+  $('#sheet').classList.remove('open');
+  const raw = location.hash.replace(/^#\/?/, ''); const anchor = raw.startsWith('#') ? raw.slice(1) : '';
+  const parts = (anchor ? '' : raw).split('/').filter(Boolean).map(decodeURIComponent);
   const view = $('#view');
   window.scrollTo(0, 0);
   try {
     if (parts[0] !== 'l' || !parts[1]) {
+      const was = document.body.classList.contains('home') && view.querySelector('.mk');
       setLeague(null); paintShell('home');
-      return await ROUTES.leagues(view);
+      if (!was) await ROUTES.leagues(view);
+      if (anchor) { const el = document.getElementById(anchor); if (el) el.scrollIntoView({ behavior: 'smooth' }); }
+      return;
     }
+    if (parts[1] !== C.lid) { document.body.classList.remove('home'); document.body.classList.add('inleague'); $('#lghead').innerHTML = '<section class="lhead"><div class="wrapx"><div class="skel" style="width:76px;height:76px;border-radius:20px;opacity:.15"></div><div class="grow"><div class="skel" style="width:260px;height:30px;opacity:.15"></div></div></div></section>'; $('#phead').style.visibility = 'hidden'; view.innerHTML = skelCards(6); }
     await setLeague(parts[1]);
+    $('#phead').style.visibility = '';
     const section = parts[2] || 'matches';
+    document.body.classList.toggle('detail', !!parts[3]);
     paintShell(section);
     const f = ROUTES[section + (parts[3] ? ':id' : '')] || ROUTES[section];
     if (!f) { view.innerHTML = emptyBox('Page not found', 'Pick a section from the menu.'); return; }
-    view.innerHTML = '<div class="spin"></div>';
+    view.innerHTML = skelCards(6);
     await f(view, parts[3], parts.slice(4));
   } catch (e) {
-    if (e.name === 'AbortError') return;
-    view.innerHTML = `<div class="err">${esc(e.message || 'Something went wrong.')}</div>`;
+    if (e.name === 'AbortError' || myNav !== navGen) return;
+    view.innerHTML = `<div class="err"><span>${esc(e.message || 'Something went wrong.')}</span><button onclick="router()">Try again</button></div>`;
   }
 }
 async function setLeague(id) {
@@ -169,11 +201,20 @@ async function setLeague(id) {
   for (const k in cache) delete cache[k];
   C.lid = id; C.league = null; PH = new Set(); TPH = new Set();
   if (!id) return;
-  C.league = await get(`leagues/${id}`, null, { global: true, signal: new AbortController().signal }).catch(() => ({ id, name: 'League' }));
-  [PH, TPH] = await Promise.all([photoIds(), teamPhotoIds()]);
+  const known = store.get('lg:' + id);
+  const fresh = get(`leagues/${id}`, { images: 'false' }, { global: true, signal: new AbortController().signal })
+    .then(l => { if (l) store.set('lg:' + id, { id: l.id, name: l.name, createdAtUtc: l.createdAtUtc }); return l; });
+  C.league = known || await fresh.catch(() => ({ id, name: 'League' }));
+  if (known) fresh.then(l => { if (l && C.lid === id && l.name !== known.name) { C.league = l; paintShell(document.querySelector('.ltabs a.on')?.getAttribute('href')?.split('/')[3] || 'matches'); } }).catch(() => { });
+  // photo lists can be slow: use the last known ones at once, wait at most 2 s for fresh ones
+  const cp = store.get('ph:' + id), ct = store.get('tph:' + id);
+  if (cp) PH = new Set(cp); if (ct) TPH = new Set(ct);
+  const freshPh = Promise.all([photoIds(), teamPhotoIds()]).then(([a, b]) => { if (C.lid !== id) return; PH = a; TPH = b; store.set('ph:' + id, [...a]); store.set('tph:' + id, [...b]); });
+  await Promise.race([freshPh, new Promise(ok => setTimeout(ok, cp ? 0 : 2000))]).catch(() => { });
 }
 
 /* ── shared widgets ── */
+const skelCards = (n = 6, h = 150) => `<div class="cards">${Array.from({ length: n }, () => `<div class="skel" style="height:${h}px;border-radius:18px"></div>`).join('')}</div>`;
 const emptyBox = (t, s = '') => `<div class="card empty"><b>${esc(t)}</b>${esc(s)}</div>`;
 const searchBox = (ph, val = '') => `<label class="search">${icon('search')}<input type="search" placeholder="${esc(ph)}" value="${esc(val)}"></label>`;
 const chips = (items, on, attr = 'data-k') => `<div class="chips">${items.map(([k, t]) => `<button class="chip ${String(k) === String(on) ? 'on' : ''}" ${attr}="${esc(k)}">${esc(t)}</button>`).join('')}</div>`;
@@ -184,16 +225,16 @@ function onChips(root, f, attr = 'k') {
 /* Paged list with "Load more": loader(skip) → {items,totalCount}; draw(items) → html */
 function pager(host, { loader, draw, empty = ['Nothing here yet', ''], wrap = x => x, countEl }) {
   let skip = 0, total = 0, gen = 0, busy = false;
-  host.innerHTML = '<div class="spin"></div>';
+  if (!host.children.length) host.innerHTML = skelCards(6);
   const more = async (reset) => {
     if (busy && !reset) return; busy = true; const my = reset ? ++gen : gen;
-    if (reset) { skip = 0; host.innerHTML = '<div class="spin"></div>'; }
+    if (reset) { skip = 0; host.innerHTML = skelCards(6); }
     try {
       const page = await loader(skip);
       if (my !== gen) return;
       total = page.totalCount ?? page.items.length;
       const html = draw(page.items, skip);
-      if (skip === 0) host.innerHTML = page.items.length ? wrap(html) + '<button class="more hidden">Load more</button>' : emptyBox(...empty);
+      if (skip === 0) host.innerHTML = page.items.length ? wrap(html) + '<button class="more hidden">Load more</button>' : emptyBox(...(typeof empty === 'function' ? empty() : empty));
       else { const list = host.querySelector('[data-list]') || host.firstElementChild; list.insertAdjacentHTML('beforeend', html); }
       skip += page.items.length;
       const b = host.querySelector('.more'); if (b) { b.classList.toggle('hidden', skip >= total); b.onclick = () => more(false); }
@@ -216,6 +257,13 @@ function modal(title, bodyHtml, sub = '') {
   return m;
 }
 
+/* small team badge: logo when the league has one, coloured initials otherwise */
+const TB = ['#1D5FD0', '#E5322B', '#0B7A4B', '#E3A528', '#7A22C4', '#0ea5c6', '#24395A'];
+function tbadge(id, name) {
+  if (id && TPH.has(id)) return `<img class="tb" loading="lazy" src="${img.team(id)}" alt="" data-ini="${esc(initials(name))}">`;
+  let h = 0; for (const ch of name || '') h = (h * 31 + ch.charCodeAt(0)) >>> 0;
+  return `<span class="tb" style="background:${TB[h % TB.length]}">${esc(initials(name))}</span>`;
+}
 /* match card (list) */
 function matchCard(m, live = false) {
   const st = m.status, done = st === 2;
@@ -223,8 +271,8 @@ function matchCard(m, live = false) {
   const sc = (r, w) => (r == null) ? '' : `${r}/${w ?? 0}`;
   return `<a class="mc ${live ? 'livec' : ''}" href="#/l/${C.lid}/matches/${m.id || m.matchId}">
     <div class="hd"><span class="ellip">${esc(m.title || 'Match')}${m.venue ? ' · ' + esc(m.venue) : ''}</span><span>${live ? '<span class="pill live">LIVE</span>' : esc(fmtDay(m.matchDateUtc))}</span></div>
-    <div class="tm ${aw ? 'win' : ''}"><b class="ellip">${esc(m.teamAName)}</b><span class="sc">${sc(m.teamARuns, m.teamAWickets)}</span></div>
-    <div class="tm ${bw ? 'win' : ''}"><b class="ellip">${esc(m.teamBName)}</b><span class="sc">${sc(m.teamBRuns, m.teamBWickets)}</span></div>
+    <div class="tm ${aw ? 'win' : ''}"><span class="tn">${tbadge(m.teamAId, m.teamAName)}<b class="ellip">${esc(m.teamAName)}</b></span><span class="sc">${sc(m.teamARuns, m.teamAWickets)}</span></div>
+    <div class="tm ${bw ? 'win' : ''}"><span class="tn">${tbadge(m.teamBId, m.teamBName)}<b class="ellip">${esc(m.teamBName)}</b></span><span class="sc">${sc(m.teamBRuns, m.teamBWickets)}</span></div>
     <div class="res ${done ? '' : 'n'}">${esc(m.resultText || (done ? 'Completed' : live ? 'In progress' : 'Scheduled'))}${m.oversLimit ? ` <span class="hint" style="float:right">${m.oversLimit} ov</span>` : ''}</div>
   </a>`;
 }

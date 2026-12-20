@@ -3,28 +3,111 @@
 
 /* ───────────── Leagues (home) ───────────── */
 route('leagues', async view => {
-  setTop('Leagues', 'Pick a league to see its matches, players and stats');
-  view.innerHTML = `
-    <section class="landing">
-      <img class="logo" src="/web/logo.webp" alt="">
-      <span class="pill gold">LIVE · SCORE · STATS</span>
-      <h2 style="margin-top:14px">Every ball. Every run.<br>Every league, live.</h2>
-      <p>Follow live scores, full scorecards, player rankings and records of every league on Cric360. No sign-in needed.</p>
-    </section>
-    <div class="bar mt2"><div class="grow"><div class="sect" style="margin:0">All leagues</div></div>${searchBox('Search league')}<span class="count" id="lgcount"></span></div>
+  setTop('Cric360', '');
+  document.title = 'Cric360 · Live cricket scores, stats and rankings for every league';
+  const F = [
+    ['#E5322B', 'matches', 'Ball-by-ball live scoring', 'Every run, wicket and extra goes live the moment it happens. Fans follow from anywhere.'],
+    ['#1D5FD0', 'stats', 'Full scorecards & analytics', 'Batting and bowling cards, worm and run-rate charts, partnerships and wagon-style breakdowns.'],
+    ['#0B7A4B', 'players', 'Player profiles & careers', 'Every player gets a profile with runs, wickets, strike rate, best figures and match history.'],
+    ['#E3A528', 'tournaments', 'Tournaments & points tables', 'Fixtures, standings, net run rate and knockout rounds, updated automatically after every match.'],
+    ['#7A22C4', 'rankings', 'Rankings & Hall of Fame', 'Top run-scorers, wicket-takers and all-rounders. Records that last forever.'],
+    ['#0F2240', 'auctions', 'Auctions, drafting & nets', 'Run player auctions, draft teams and log nets practice — all in the same app.']
+  ];
+  const AUD = [['🏫', 'School leagues', 'Inter-house & inter-school', '#1D5FD0,#0F2240'], ['🏏', 'Gully cricket', 'Street & tape-ball', '#E5322B,#7a1410'], ['🏆', 'Local tournaments', 'City & night events', '#E3A528,#8F5B00'], ['💼', 'Office leagues', 'Banks & companies', '#0B7A4B,#05402a'], ['🤝', 'Friends & family', 'Cousins, Eid matches', '#7A22C4,#3d0f66'], ['🌙', 'Ramzan nights', 'Floodlit tape-ball', '#24395A,#0B1626']];
+  view.innerHTML = `<div class="mk">
+  <section class="mhero"><div class="wrapx">
+    <div>
+      <span class="kicker">Live · Score · Stats</span>
+      <h1 class="h-xl" style="margin-top:18px">Your league.<br><em>Live to the world.</em></h1>
+      <p class="lead">Ball-by-ball scoring, full scorecards, player rankings and records for every cricket league — school, gully, office or city. Follow any league below, free and without signing in.</p>
+      <div class="acts"><a class="btn pri lg" href="#/#leagues">Explore leagues →</a><a class="btn ghost lg" href="${WA}" target="_blank" rel="noopener">Start your league free</a></div>
+      <div class="trust"><div><b id="kLeagues">—</b><span>Leagues on Cric360</span></div><div><b id="kLive">—</b><span>Matches live now</span></div><div><b>6 months</b><span>Free for new leagues</span></div></div>
+    </div>
+    <div class="stage" aria-hidden="true">
+      <div class="phone"><div class="scr2"><div class="notch"></div>
+        <div class="ps-top"><span>CITY PREMIER LEAGUE</span><span class="pill live" style="height:20px;font-size:10px">LIVE</span></div>
+        <div class="ps-card">
+          <div class="ps-team"><span><span class="tg" style="background:#1D5FD0">LN</span>Lions</span><span class="s">168/4</span></div>
+          <div class="ps-team"><span><span class="tg" style="background:#E5322B">TG</span>Tigers</span><span class="s" style="color:#fff;opacity:.85">142/6</span></div>
+          <div class="ps-need">Tigers need 27 off 14 balls</div>
+          <div class="ps-balls"><i>1</i><i class="f">4</i><i>0</i><i class="x">6</i><i class="w">W</i><i>2</i></div>
+        </div>
+        <div class="ps-card"><div style="font-size:11px;font-weight:800;color:#A9B7CB;letter-spacing:1px">TOP SCORERS</div>
+          <div class="ps-row"><span class="a">AK</span><b>Ahmed K.</b><span>74*</span></div>
+          <div class="ps-row"><span class="a">BR</span><b>Bilal R.</b><span>51</span></div>
+          <div class="ps-row" style="border:0"><span class="a">HS</span><b>Hamza S.</b><span>38</span></div>
+        </div>
+        <div class="ps-card"><div style="font-size:11px;font-weight:800;color:#A9B7CB;letter-spacing:1px">RUNS PER OVER</div>
+          <div class="ps-bar">${[30, 55, 40, 80, 62, 45, 90, 70, 58, 100].map(h => `<i style="height:${h}%"></i>`).join('')}</div>
+        </div>
+      </div></div>
+      <div class="float f1"><span class="ic" style="background:#7A22C4">6</span><div>SIX!<small>Over 17.3 · 92m</small></div></div>
+      <div class="float f2"><span class="ic" style="background:#E5322B">W</span><div>Bowled him!<small>Wicket · 142/6</small></div></div>
+      <div class="float f3"><span class="ic" style="background:#E3A528">★</span><div>Player of the match<small>74* off 41</small></div></div>
+    </div>
+  </div></section>
+
+  <section class="msec" id="leagues" style="scroll-margin-top:70px"><div class="wrapx">
+    <div class="shead"><div><span class="kicker">Explore</span><h2 class="h-lg">Follow a league</h2><p class="lead">Live matches, scorecards, players and records — open any league to see everything.</p></div>
+      <div class="lx-bar">${searchBox('Search leagues')}${chips([['all', 'All'], ['live', 'Live now']], 'all')}</div></div>
     <div id="lglist"></div>
-    <div class="cta mt2"><div><b class="h2">Run your own league on Cric360</b><div class="muted">Register your league in the Cric360 app. The first 6 months are free.</div></div><a class="btn pri" href="https://wa.me/923222857730" target="_blank" rel="noopener">Contact on WhatsApp</a></div>`;
-  const host = $('#lglist'); let q = '';
+    <div class="count" id="lgcount" style="text-align:center;margin-top:14px"></div>
+  </div></section>
+
+  <section class="msec alt" id="features" style="scroll-margin-top:70px"><div class="wrapx">
+    <div class="shead"><div><span class="kicker">Features</span><h2 class="h-lg">Everything a real league needs</h2><p class="lead">The same tools the big leagues use — built for your ground, your teams and your players.</p></div></div>
+    <div class="feats">${F.map(([c, i, t, d]) => `<div class="feat"><div class="ic" style="background:${c};box-shadow:0 10px 24px ${c}55">${icon(i, 26)}</div><b>${t}</b><p>${d}</p></div>`).join('')}</div>
+  </div></section>
+
+  <section class="msec" id="for" style="scroll-margin-top:70px"><div class="wrapx">
+    <div class="shead"><div><span class="kicker">Who it's for</span><h2 class="h-lg">From the gully to the stadium</h2></div></div>
+    <div class="aud">${AUD.map(([e, t, s2, g]) => `<div data-e="${e}" style="background:linear-gradient(160deg,${g})"><b>${t}</b><span>${s2}</span></div>`).join('')}</div>
+  </div></section>
+
+  <section class="msec alt" id="how" style="scroll-margin-top:70px"><div class="wrapx">
+    <div class="shead"><div><span class="kicker">How it works</span><h2 class="h-lg">Live in three steps</h2></div></div>
+    <div class="steps">
+      <div class="step"><b>Register your league</b><p>Message us on WhatsApp or sign up in the Cric360 app. The first 6 months are free.</p></div>
+      <div class="step"><b>Add teams & players</b><p>Create teams, add players with photos and set up your tournament, series or single match.</p></div>
+      <div class="step"><b>Score live, share everywhere</b><p>Score ball by ball from your phone. Everyone follows live here — scorecards, stats and rankings update on their own.</p></div>
+    </div>
+  </div></section>
+
+  <section class="msec"><div class="wrapx"><div class="band">
+    <div><span class="free">★ First 6 months free</span><h2 class="h-lg">Ready to put your league on the map?</h2><p>Join the leagues already scoring live on Cric360. Setup takes minutes.</p><div class="fine">A subscription fee applies after the first 6 months.</div></div>
+    <div class="acts"><a class="btn pri lg" href="${WA}" target="_blank" rel="noopener">WhatsApp 0322 2857730</a><a class="btn ghost lg" href="#/#leagues">See live leagues</a></div>
+  </div></div></section>
+  </div>`;
+
+  const hues = ['#0F2240,#1D5FD0', '#7a1410,#E5322B', '#05402a,#0B7A4B', '#8F5B00,#E3A528', '#3d0f66,#7A22C4', '#0B1626,#24395A', '#0c3b5e,#0ea5c6'];
+  const hue = s2 => { let h = 0; for (const ch of s2 || '') h = (h * 31 + ch.charCodeAt(0)) >>> 0; return hues[h % hues.length]; };
+  const host = $('#lglist'); let q = '', mode = 'all', liveSum = 0;
+  const card = l => `<a class="lcard" href="#/l/${l.id}/matches"><div class="cv" style="--c:linear-gradient(135deg,${hue(l.name)})">${l.liveMatchCount ? `<span class="pill live">${l.liveMatchCount} LIVE</span>` : l.liveNetsCount ? '<span class="pill gold">Nets live</span>' : ''}</div>
+      <img class="lo" src="${img.league(l.id)}" alt="" loading="lazy" onerror="this.outerHTML='<div class=&quot;lo ph&quot;>${esc(initials(l.name))}</div>'">
+      <div class="bd"><b class="ellip">${esc(l.name)}</b><span class="hint">On Cric360 since ${esc(fmtDate(l.createdAtUtc))}</span>
+      <div class="ft"><span>${l.liveMatchCount ? 'Watch live' : 'View league'}</span><span class="chev">→</span></div></div></a>`;
   const p = pager(host, {
-    loader: skip => get('leagues/page', { skip, take: 24, q, images: 'false' }, { global: true }),
-    wrap: h => `<div class="cards" data-list>${h}</div>`,
+    loader: async skip => {
+      const key = 'leagues';
+      let r;
+      try { r = await get('leagues/page', { skip, take: 24, q, images: 'false' }, { global: true }); if (!skip && !q) store.set(key, r); }
+      catch (e) { const c = !skip && !q && store.get(key); if (!c || e.name === 'AbortError') throw e; r = c; }
+      r = { ...r, items: [...r.items] };
+      if (skip === 0 && !q) { $('#kLeagues').textContent = n0(r.totalCount); }
+      liveSum = (skip ? liveSum : 0) + r.items.reduce((a, l) => a + (l.liveMatchCount || 0), 0); if (!q) $('#kLive').textContent = n0(liveSum);
+      if (mode === 'live') r.items = r.items.filter(l => l.liveMatchCount || l.liveNetsCount);
+      return r;
+    },
+    wrap: h => `<div class="lgrid" data-list>${h}</div>`,
     countEl: $('#lgcount'),
-    empty: ['No leagues found', 'Try a different name.'],
-    draw: items => items.map(l => `<a class="lc" href="#/l/${l.id}/matches">
-      <img src="${img.league(l.id)}" alt="" onerror="this.outerHTML='<div class=ph>${esc(initials(l.name))}</div>'">
-      <div class="grow"><b class="ellip">${esc(l.name)}</b><div class="row mt" style="margin-top:6px;gap:6px">${l.liveMatchCount ? `<span class="pill live">${l.liveMatchCount} LIVE</span>` : ''}${l.liveNetsCount ? `<span class="pill gold">Nets live</span>` : ''}<span class="hint">Since ${esc(fmtDate(l.createdAtUtc))}</span></div></div><span class="chev">›</span></a>`).join('')
+    empty: () => mode === 'live' ? ['No matches live right now', 'Check back on match day, or open any league to see its results.'] : ['No leagues found', 'Try a different name.'],
+    draw: items => items.map(card).join('')
   });
-  $('#view input[type=search]').oninput = debounce(e => { q = e.target.value.trim(); p.reload(); });
+  const cachedL = store.get('leagues');
+  host.innerHTML = cachedL?.items?.length ? `<div class="lgrid">${cachedL.items.map(card).join('')}</div>` : `<div class="lgrid">${'<div class="skel lcard sk"></div>'.repeat(4)}</div>`;
+  if (cachedL) $('#kLeagues').textContent = n0(cachedL.totalCount);
+  $('#leagues input[type=search]').oninput = debounce(e => { q = e.target.value.trim(); p.reload(); });
+  onChips($('#leagues'), k => { mode = k; p.reload(); });
 });
 
 /* ───────────── Matches ───────────── */
