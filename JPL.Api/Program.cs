@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Hosting.WindowsServices;
 using JPL.Api.Data;
 using JPL.Api.Models;
 using JPL.Api.Services;
@@ -11,7 +12,16 @@ public class Program
 {
     public static async Task Main(string[] args)
     {
-        var builder = WebApplication.CreateBuilder(args);
+        // A Windows service starts in System32: read settings and wwwroot from the exe folder.
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = args,
+            ContentRootPath = WindowsServiceHelpers.IsWindowsService() ? AppContext.BaseDirectory : null
+        });
+        // No effect when run from a console.
+        builder.Services.AddWindowsService(o => o.ServiceName = "JPLApi");
+        // Hosted services start in order, before Kestrel: the port opens only once the databases are ready.
+        builder.Services.AddHostedService<DatabaseStartup>();
 
         // Local + publish default: http://localhost:5025 (override with ASPNETCORE_URLS on host)
         builder.WebHost.UseUrls(builder.Configuration["Urls"] ?? "http://localhost:5025");
@@ -107,12 +117,23 @@ public class Program
         app.MapControllers();
         app.MapHub<JPL.Api.Hubs.LiveHub>("/hubs/live");
 
-        await InitializeDatabaseAsync(app.Services, app.Configuration, app.Logger).ConfigureAwait(false);
-
         await app.RunAsync().ConfigureAwait(false);
     }
 
     public const string PublicCorsPolicy = "public";
+
+    /// <summary>
+    /// Runs the database checks inside host startup. They can take minutes, and Windows stops a
+    /// service that has not reported in within 30 seconds, so they must not run before the host starts.
+    /// </summary>
+    private sealed class DatabaseStartup(
+        IServiceProvider services, IConfiguration config, ILogger<Program> logger) : IHostedService
+    {
+        public Task StartAsync(CancellationToken ct)
+            => InitializeDatabaseAsync(services, config, logger).WaitAsync(ct);
+
+        public Task StopAsync(CancellationToken ct) => Task.CompletedTask;
+    }
 
     private static async Task InitializeDatabaseAsync(IServiceProvider services, IConfiguration config, ILogger logger)
     {
