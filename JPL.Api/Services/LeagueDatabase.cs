@@ -1526,6 +1526,13 @@ public sealed class LeagueDatabaseManager
         if (!SafeName.IsMatch(table) || !SafeName.IsMatch(column))
             return;
 
+        // Usually already gone. The batch below is very slow to compile (many seconds per table, enough
+        // to time out creating a new league), so only send it when there is a column to drop.
+        await using var exists = conn.CreateCommand();
+        exists.CommandText = $"SELECT COL_LENGTH(N'dbo.[{table}]', N'{column}')";
+        if (await exists.ExecuteScalarAsync(ct).ConfigureAwait(false) is null or DBNull)
+            return;
+
         await using var cmd = conn.CreateCommand();
         cmd.CommandText = $"""
             DECLARE @sql nvarchar(max) = N'';

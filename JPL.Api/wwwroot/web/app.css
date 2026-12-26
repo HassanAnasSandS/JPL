@@ -37,7 +37,7 @@ img{display:block}
 .lgchip .ph{display:grid;place-items:center;font-size:12px;font-weight:800;color:var(--navy);background:linear-gradient(135deg,#FFE6A8,#F5B83D)}
 .lgchip b{font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .lgchip span{font-size:11.5px;color:var(--gold);font-weight:700;flex:none}
-.hcta{flex:none;display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 18px;border-radius:12px;background:var(--gold);color:var(--navy);font-weight:800;font-size:14px;box-shadow:0 6px 20px rgba(245,184,61,.25);transition:transform .15s,background .15s}
+.hcta{border:0;cursor:pointer;flex:none;display:inline-flex;align-items:center;gap:8px;height:42px;padding:0 18px;border-radius:12px;background:var(--gold);color:var(--navy);font-weight:800;font-size:14px;box-shadow:0 6px 20px rgba(245,184,61,.25);transition:transform .15s,background .15s}
 .hcta:hover{background:#ffc552;transform:translateY(-1px)}
 .hsp{flex:1}
 
@@ -498,3 +498,32 @@ html,body{overflow-x:clip}
   .lx-bar{width:100%}.lx-bar .search{max-width:none;flex-basis:100%}
   .shead{margin-bottom:22px}
 }
+
+/* league registration form */
+.modal.reg .box{width:min(560px,100%)}
+.rform{display:grid;gap:14px}
+.rf label{display:block;font-weight:700;font-size:13.5px;margin-bottom:6px}
+.rf input{width:100%;height:46px;border:1px solid var(--line2);border-radius:12px;padding:0 14px;background:#fff;font-size:16px;outline:none}
+.rf input:focus{border-color:var(--gold);box-shadow:0 0 0 4px rgba(245,184,61,.18)}
+.rf input.bad{border-color:var(--bad)}
+.rf .rh{color:var(--text2);font-size:12.5px;margin-top:4px}.rf .rh:empty,.rf .re:empty{display:none}
+.rf .re{color:#C4241B;font-size:12.5px;font-weight:700;margin-top:4px}
+.rtwo{display:grid;grid-template-columns:1fr 1fr;gap:14px;align-items:start}
+.rshow{display:flex;align-items:center;gap:8px;font-size:13.5px;cursor:pointer;width:max-content}
+.rshow input{width:17px;height:17px;accent-color:var(--navy)}
+.rlogo{display:flex;align-items:center;gap:16px}
+.rlogo .pv{width:76px;height:76px;border-radius:18px;border:1px solid var(--line);background:#fff;display:grid;place-items:center;color:var(--hint);overflow:hidden;flex:none}
+.rlogo .pv img{width:100%;height:100%;object-fit:contain}
+.rgo{justify-content:center;width:100%}
+.rform[inert]{opacity:.65}
+.rnote{text-align:center;margin:0}
+.rdone{text-align:center;padding:10px 6px 6px}
+.rdone .ok{width:64px;height:64px;border-radius:50%;background:var(--okSoft);color:var(--ok);display:grid;place-items:center;font-size:32px;font-weight:800;margin:0 auto 14px}
+.rdone h3{margin:0 0 8px;font-size:22px;outline:none;overflow-wrap:anywhere}
+.rdone p{margin:0 auto 18px;max-width:420px;color:var(--text2)}
+.rdone .ru{background:#fff;border:1px solid var(--line);border-radius:12px;padding:10px 14px;margin-bottom:18px;font-size:12.5px;color:var(--text2)}
+.rdone .ru b{display:block;font-size:16px;color:var(--text);overflow-wrap:anywhere}
+.rwa{background:#0B7A4B;border-color:#0B7A4B;color:#fff;justify-content:center;width:100%;margin-bottom:8px;white-space:normal}
+.rwa:hover{background:#096640}
+.rview{display:inline-block;margin-top:16px;font-weight:700}
+@media (max-width:520px){.modal.reg{padding:10px}.rtwo{grid-template-columns:1fr}.btn.rwa{padding:0 14px;font-size:15px}}

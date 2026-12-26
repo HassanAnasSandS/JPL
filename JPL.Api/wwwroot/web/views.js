@@ -20,7 +20,7 @@ route('leagues', async view => {
       <span class="kicker">Live · Score · Stats</span>
       <h1 class="h-xl" style="margin-top:18px">Your league.<br><em>Live to the world.</em></h1>
       <p class="lead">Ball-by-ball scoring, full scorecards, player rankings and records for every cricket league — school, gully, office or city. Follow any league below, free and without signing in.</p>
-      <div class="acts"><a class="btn pri lg" href="#/#leagues">Explore leagues →</a><a class="btn ghost lg" href="${WA}" target="_blank" rel="noopener">Start your league free</a></div>
+      <div class="acts"><a class="btn pri lg" href="#/#leagues">Explore leagues →</a><button type="button" class="btn ghost lg" data-register>Start your league free</button></div>
       <div class="trust"><div><b id="kLeagues">—</b><span>Leagues on Cric360</span></div><div><b id="kLive">—</b><span>Matches live now</span></div><div><b>6 months</b><span>Free for new leagues</span></div></div>
     </div>
     <div class="stage" aria-hidden="true">
@@ -67,7 +67,7 @@ route('leagues', async view => {
   <section class="msec alt" id="how" style="scroll-margin-top:70px"><div class="wrapx">
     <div class="shead"><div><span class="kicker">How it works</span><h2 class="h-lg">Live in three steps</h2></div></div>
     <div class="steps">
-      <div class="step"><b>Register your league</b><p>Message us on WhatsApp or sign up in the Cric360 app. The first 6 months are free.</p></div>
+      <div class="step"><b>Register your league</b><p>Fill in the short form, then get the Cric360 Android app from us on WhatsApp. The first 6 months are free.</p></div>
       <div class="step"><b>Add teams & players</b><p>Create teams, add players with photos and set up your tournament, series or single match.</p></div>
       <div class="step"><b>Score live, share everywhere</b><p>Score ball by ball from your phone. Everyone follows live here — scorecards, stats and rankings update on their own.</p></div>
     </div>
@@ -75,7 +75,7 @@ route('leagues', async view => {
 
   <section class="msec"><div class="wrapx"><div class="band">
     <div><span class="free">★ First 6 months free</span><h2 class="h-lg">Ready to put your league on the map?</h2><p>Join the leagues already scoring live on Cric360. Setup takes minutes.</p><div class="fine">A subscription fee applies after the first 6 months.</div></div>
-    <div class="acts"><a class="btn pri lg" href="${WA}" target="_blank" rel="noopener">WhatsApp 0322 2857730</a><a class="btn ghost lg" href="#/#leagues">See live leagues</a></div>
+    <div class="acts"><button type="button" class="btn pri lg" data-register>Register your league</button><a class="btn ghost lg" href="#/#leagues">See live leagues</a></div>
   </div></div></section>
   </div>`;
 

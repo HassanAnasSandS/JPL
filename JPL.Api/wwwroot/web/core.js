@@ -117,7 +117,7 @@ function shell() {
       <a class="brand" href="#/"><img src="/web/logo.webp" alt=""><b>Cric<i>360</i></b></a>
       <nav class="hnav" id="hnav"></nav>
       <div id="lgchip" class="hsp" style="display:flex;min-width:0"></div>
-      <a class="hcta" href="${WA}" target="_blank" rel="noopener">${icon('tournaments', 17)}<span class="tx">Register your league</span><span class="tx2 hidden">Register</span></a>
+      <button type="button" class="hcta" data-register aria-label="Register your league">${icon('tournaments', 17)}<span class="tx">Register your league</span><span class="tx2 hidden">Register</span></button>
     </div></header>
     <div id="lghead"></div>
     <main class="main"><div class="content">
@@ -246,12 +246,13 @@ function pager(host, { loader, draw, empty = ['Nothing here yet', ''], wrap = x 
   return { reload: () => more(true) };
 }
 
-function modal(title, bodyHtml, sub = '') {
+/* canClose(viaX): return false to keep the dialog open (viaX = the × button, not Esc or a click outside) */
+function modal(title, bodyHtml, sub = '', canClose = () => true) {
   const m = document.createElement('div'); m.className = 'modal';
   m.innerHTML = `<div class="box"><div class="mh"><div class="grow"><b class="h2">${esc(title)}</b>${sub ? `<div class="hint">${esc(sub)}</div>` : ''}</div><button class="x" aria-label="Close">×</button></div><div class="mb">${bodyHtml}</div></div>`;
-  const close = () => { m.remove(); document.removeEventListener('keydown', k); };
-  const k = e => { if (e.key === 'Escape') close(); };
-  m.onclick = e => { if (e.target === m || e.target.closest('.x')) close(); };
+  const close = viaX => { if (!canClose(viaX)) return; m.remove(); document.removeEventListener('keydown', k); };
+  const k = e => { if (!m.isConnected) document.removeEventListener('keydown', k); else if (e.key === 'Escape') close(false); };
+  m.onclick = e => { const x = !!e.target.closest('.x'); if (e.target === m || x) close(x); };
   document.addEventListener('keydown', k);
   document.body.appendChild(m);
   return m;
