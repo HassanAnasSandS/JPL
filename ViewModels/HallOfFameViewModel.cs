@@ -8,7 +8,7 @@ namespace JPL.ViewModels;
 public partial class HallOfFameViewModel : ObservableObject
 {
     private readonly IStatsService _stats;
-    private int _loadBusy;
+    private readonly ListLoadGate _loads = new();
 
     public ObservableCollection<TrophyRow> Items { get; } = new();
 
@@ -109,22 +109,23 @@ public partial class HallOfFameViewModel : ObservableObject
         };
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public Task LoadAsync() => ReloadAsync();
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ReloadAsync()
     {
+        _loads.Restart();
         HasMore = true;
         Items.Clear();
         OnPropertyChanged(nameof(CountLabel));
         await LoadMoreAsync().ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task LoadMoreAsync()
     {
-        if (!HasMore || Interlocked.Exchange(ref _loadBusy, 1) == 1)
+        if (!HasMore || !_loads.TryBegin(out var load))
             return;
 
         try
@@ -146,6 +147,8 @@ public partial class HallOfFameViewModel : ObservableObject
                     EventScope.SeriesIds,
                     EventScope.MatchIds)
                 .ConfigureAwait(true);
+            if (!_loads.IsCurrent(load))
+                return;
             TotalCount = page.TotalCount;
             ListPaging.Append(Items, page.Items, r => r.PlayerId);
             HasMore = page.HasMore;
@@ -153,6 +156,8 @@ public partial class HallOfFameViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            if (!_loads.IsCurrent(load))
+                return;
             ErrorMessage = NetworkUi.IsNetworkFailure(ex)
                 ? "Offline — Hall of Fame needs internet."
                 : ex.Message;
@@ -166,13 +171,15 @@ public partial class HallOfFameViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
-            IsLoadingMore = false;
-            Interlocked.Exchange(ref _loadBusy, 0);
+            if (_loads.End(load))
+            {
+                IsBusy = false;
+                IsLoadingMore = false;
+            }
         }
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ClearFiltersAsync()
     {
         FormatFilter.ClearSelection();

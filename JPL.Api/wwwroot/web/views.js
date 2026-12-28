@@ -386,17 +386,29 @@ route('players:id', async (view, id) => {
   const c0 = c || {};
   view.innerHTML = `<section class="hero"><div class="row" style="gap:18px">${av(p.id, p.fullName, 'lg')}<div class="grow"><div class="big">${esc(p.fullName)}</div><div class="meta">${esc([p.nickName && `“${p.nickName}”`, p.playingRole, p.battingStyle, p.bowlingStyle].filter(Boolean).join(' · ') || 'Player')}</div>${p.bio ? `<div class="meta" style="margin-top:6px">${esc(p.bio)}</div>` : ''}</div></div>
     <div class="result"><span>${n0(c0.matches)} matches · ${n0(c0.runs)} runs · ${n0(c0.wickets)} wickets · ${n0((c0.catches || 0) + (c0.runOutsEffected || 0) + (c0.stumpings || 0))} dismissals in the field</span>${p.isActive ? '<span class="pill ok">Active</span>' : '<span class="pill">Inactive</span>'}</div></section>
-    <div class="tabs">${[['rec', 'Overview'], ['bat', 'Batting'], ['bowl', 'Bowling'], ['field', 'Fielding'], ['cap', 'Captaincy'], ['hist', 'Matches'], ['vsb', 'vs Bowlers'], ['vsbt', 'vs Batters'], ['vsf', 'Fielding vs'], ['vsc', 'vs Captains'], ['ps', 'Partnerships']].map(([k, t], i) => `<button data-t="${k}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div><div id="tabv"></div>`;
-  const tv = $('#tabv');
-  const conf = async (path, cols, sortF) => { tv.innerHTML = '<div class="spin"></div>'; const r = await get(`stats/confrontations/${id}/${path}`); r.sort(sortF); tv.innerHTML = r.length ? `<div class="tw">${table(cols, r)}</div>` : emptyBox('No data yet'); };
+    <div class="tabs">${[['rec', 'Overview'], ['bat', 'Batting'], ['bowl', 'Bowling'], ['field', 'Fielding'], ['cap', 'Captaincy'], ['hist', 'Matches'], ['vsb', 'vs Bowlers'], ['vsbt', 'vs Batters'], ['vsf', 'Fielding vs'], ['vsc', 'vs Captains'], ['ps', 'Partnerships']].map(([k, t], i) => `<button data-t="${k}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div><div id="h2hf"></div><div id="tabv"></div>`;
+  const tv = $('#tabv'), HF2 = newFilters();
+  let turn = 0;   // only the newest tab / filter may write the result
+  const conf = async (path, cols, sortF) => {
+    const my = ++turn; tv.innerHTML = '<div class="spin"></div>';
+    try {
+      const r = await get(`stats/confrontations/${id}/${path}`, h2hParams(HF2));
+      if (my !== turn) return;
+      r.sort(sortF); tv.innerHTML = r.length ? `<div class="tw">${table(cols, r)}</div>` : activeFilterCount(HF2) ? emptyBox('No data for these filters', 'Try other dates or clear the filters.') : emptyBox('No data yet');
+    } catch (e) { if (my === turn) throw e; }
+  };
   const nm = (idk, nk) => ({ t: 'Player', l: 1, cls: 'nm', f: r => `<a href="#/l/${C.lid}/players/${r[idk]}">${esc(r[nk])}</a>` });
+  const H2H = ['vsb', 'vsbt', 'vsf', 'vsc', 'ps'];
+  const fail = e => { if (e.name !== 'AbortError') tv.innerHTML = `<div class="err">${esc(e.message)}</div>`; };
   const show = async k => {
+    if (H2H.includes(k)) h2hBar($('#h2hf'), HF2, () => show(k).catch(fail)); else { turn++; $('#h2hf').innerHTML = ''; }
     if (!c && ['rec', 'bat', 'bowl', 'field', 'cap'].includes(k)) { tv.innerHTML = emptyBox('No stats yet', 'Stats appear after the first match.'); return; }
     if (k === 'rec') tv.innerHTML = careerTiles(c, 'rec');
     else if (['bat', 'bowl', 'field', 'cap'].includes(k)) tv.innerHTML = careerTiles(c, k);
     else if (k === 'hist') {
       tv.innerHTML = '<div class="spin"></div>';
-      const r = await get(`stats/players/${id}/matches`);
+      const my = turn, r = await get(`stats/players/${id}/matches`);
+      if (my !== turn) return;
       tv.innerHTML = r.length ? `<div class="cards">${r.map(m => matchCard(m)).join('')}</div>` : emptyBox('No matches yet');
     }
     else if (k === 'vsb') await conf('vs-bowlers', [nm('bowlerId', 'bowlerName'), { t: 'Balls', k: 'balls' }, { t: 'Runs', f: r => `<b>${r.runs}</b>` }, { t: 'Outs', k: 'outs' }, { t: 'SR', f: r => r.balls ? n1(r.runs * 100 / r.balls) : '–' }, { t: '0', k: 'dots' }, { t: '4s', k: 'fours' }, { t: '6s', k: 'sixes' }, { t: 'Bld', k: 'bowled' }, { t: 'Cgt', k: 'caught' }], (a, b) => b.balls - a.balls);
@@ -405,7 +417,7 @@ route('players:id', async (view, id) => {
     else if (k === 'vsc') await conf('vs-captains', [nm('opponentCaptainId', 'opponentCaptainName'), { t: 'P', k: 'played' }, { t: 'W', k: 'won' }, { t: 'L', k: 'lost' }, { t: 'T', k: 'tied' }, { t: 'Win %', f: r => `<b>${esc(r.winPctText)}</b>` }, { t: 'NRR', f: r => esc(r.nrrText) }, { t: 'Record', f: r => esc(r.recordText) }], (a, b) => b.played - a.played);
     else if (k === 'ps') await conf('partnerships', [nm('partnerId', 'partnerName'), { t: 'Inns', k: 'innings' }, { t: 'Runs', f: r => `<b>${r.runs}</b>` }, { t: 'Balls', k: 'balls' }, { t: 'Outs', k: 'outs' }, { t: 'SR', f: r => r.balls ? n1(r.runs * 100 / r.balls) : '–' }, { t: 'His runs', k: 'playerRuns' }, { t: 'Partner runs', k: 'partnerRuns' }], (a, b) => b.runs - a.runs);
   };
-  $$('.tabs [data-t]', view).forEach(b => b.onclick = () => { $$('.tabs [data-t]', view).forEach(x => x.classList.toggle('on', x === b)); show(b.dataset.t).catch(e => { if (e.name !== 'AbortError') tv.innerHTML = `<div class="err">${esc(e.message)}</div>`; }); });
+  $$('.tabs [data-t]', view).forEach(b => b.onclick = () => { $$('.tabs [data-t]', view).forEach(x => x.classList.toggle('on', x === b)); show(b.dataset.t).catch(fail); });
   show('rec');
 });
 
@@ -428,10 +440,21 @@ route('teams:id', async (view, id) => {
   const name = pid => players.find(p => p.id === pid)?.fullName || 'Player';
   setTop(t.name, C.league?.name || '', backBtn(`#/l/${C.lid}/teams`, 'Teams'));
   const statRow = await get('stats/teams/page', { q: t.name, take: 50 }).then(r => r.items.find(x => x.teamId === id)).catch(() => null);
-  const vs = await get(`stats/teams/${id}/vs`).catch(() => []);
   const s = statRow || {};
   view.innerHTML = `<section class="hero"><div class="row" style="gap:18px">${tlogo(id, t.name).replace('class="tlogo', 'style="width:84px;height:84px;border-radius:20px" class="tlogo')}<div class="grow"><div class="big">${esc(t.name)}</div><div class="meta">${t.captainPlayerId ? 'Captain · ' + esc(name(t.captainPlayerId)) + ' · ' : ''}${(t.playerIds || []).length} players</div></div>${t.isActive ? '<span class="pill ok">Active</span>' : '<span class="pill">Inactive</span>'}</div></section>
     <div class="sect">Record</div><div class="tiles">${tile('Played', s.played ?? 0, 'navy')}${tile('Won', s.won ?? 0, 'gold')}${tile('Lost', s.lost ?? 0)}${tile('Tied', s.tied ?? 0)}${tile('Win %', esc(s.winPctText || '0%'))}${tile('NRR', esc(s.nrrText || '–'))}${tile('Points', s.points ?? 0)}${tile('Tournaments', s.tournaments ?? 0)}${tile('Titles', s.tournamentWon ?? 0)}${tile('Series', s.series ?? 0)}</div>
     <div class="sect">Squad</div><div class="cards" style="grid-template-columns:repeat(auto-fill,minmax(240px,1fr))">${(t.playerIds || []).map(pid => `<a class="item" href="#/l/${C.lid}/players/${pid}">${av(pid, name(pid))}<div class="grow"><div class="t ellip">${esc(name(pid))}</div><div class="s">${pid === t.captainPlayerId ? 'Captain' : (t.playingPlayerIds || []).includes(pid) ? 'Playing XI' : 'Squad'}</div></div></a>`).join('') || emptyBox('No players')}</div>
-    <div class="sect">Head to head</div>${vs.length ? `<div class="tsmall">${table([{ t: 'Opponent', l: 1, cls: 'nm', f: r => esc(r.opponentTeamName) }, { t: 'P', k: 'played' }, { t: 'W', k: 'won' }, { t: 'L', k: 'lost' }, { t: 'T', k: 'tied' }, { t: 'Win %', f: r => esc(r.winPctText) }, { t: 'NRR', f: r => esc(r.nrrText) }, { t: 'RF', k: 'runsFor' }, { t: 'RA', k: 'runsAgainst' }], vs)}</div>` : emptyBox('No matches against other teams yet')}`;
+    <div class="sect">Head to head</div><div id="h2hf"></div><div id="tvs"></div>`;
+  const F = newFilters(); let turn = 0;
+  const loadVs = async () => {
+    const my = ++turn, host = $('#tvs'); host.innerHTML = '<div class="spin"></div>';
+    let html;
+    try {
+      const vs = await get(`stats/teams/${id}/vs`, h2hParams(F));
+      html = vs.length ? `<div class="tsmall">${table([{ t: 'Opponent', l: 1, cls: 'nm', f: r => esc(r.opponentTeamName) }, { t: 'P', k: 'played' }, { t: 'W', k: 'won' }, { t: 'L', k: 'lost' }, { t: 'T', k: 'tied' }, { t: 'Win %', f: r => esc(r.winPctText) }, { t: 'NRR', f: r => esc(r.nrrText) }, { t: 'RF', k: 'runsFor' }, { t: 'RA', k: 'runsAgainst' }], vs)}</div>` : activeFilterCount(F) ? emptyBox('No matches for these filters', 'Try other dates or clear the filters.') : emptyBox('No matches against other teams yet');
+    } catch (e) { if (e.name === 'AbortError') return; html = `<div class="err">${esc(e.message)}</div>`; }
+    if (my === turn) host.innerHTML = html;
+  };
+  h2hBar($('#h2hf'), F, loadVs);
+  loadVs();
 });

@@ -40,18 +40,21 @@
                 <Label Text="Select one or more formats"
                        FontSize="11"
                        Style="{StaticResource MutedLabel}" />
-                <ScrollView MaximumHeightRequest="220"
-                            VerticalScrollBarVisibility="Default">
-                    <VerticalStackLayout BindableLayout.ItemsSource="{Binding Options}" Spacing="2">
-                        <BindableLayout.EmptyView>
-                            <Label Text="No formats in this league yet"
-                                   FontSize="12"
-                                   Padding="4"
-                                   TextColor="{StaticResource TextSecondary}" />
-                        </BindableLayout.EmptyView>
-                        <BindableLayout.ItemTemplate>
+                <Label Text="No formats in this league yet"
+                       IsVisible="{Binding HasNoOptions}"
+                       FontSize="12"
+                       Padding="4"
+                       TextColor="{StaticResource TextSecondary}" />
+                <!-- Virtualised: a league can have hundreds of matches, only the visible rows are built. -->
+                <CollectionView ItemsSource="{Binding Options}"
+                                IsVisible="{Binding HasOptions}"
+                                HeightRequest="{Binding ListHeight}"
+                                ItemSizingStrategy="MeasureFirstItem"
+                                VerticalScrollBarVisibility="Default"
+                                SelectionMode="None">
+                        <CollectionView.ItemTemplate>
                             <DataTemplate x:DataType="vm:FormatFilterOption">
-                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="2,1" jpl:ToggleOnTap.Enable="True">
+                                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="8" Padding="2,1" HeightRequest="44" jpl:ToggleOnTap.Enable="True">
                                     <CheckBox IsChecked="{Binding IsSelected}"
                                               VerticalOptions="Center"
                                               Color="{StaticResource AccentText}" />
@@ -63,9 +66,8 @@
                                            TextColor="{StaticResource TextPrimary}" />
                                 </Grid>
                             </DataTemplate>
-                        </BindableLayout.ItemTemplate>
-                    </VerticalStackLayout>
-                </ScrollView>
+                        </CollectionView.ItemTemplate>
+                </CollectionView>
                 <Button Text="Done"
                         Style="{StaticResource GhostButton}"
                         Padding="12,6"

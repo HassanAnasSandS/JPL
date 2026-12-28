@@ -97,6 +97,7 @@ public partial class StrengthMeterViewModel : ObservableObject
     [ObservableProperty] private DateTime fromDate = DateTime.Today.AddMonths(-1);
     [ObservableProperty] private DateTime toDate = DateTime.Today;
     private bool _suppressDateReload;
+    private int _loadGen;
 
     public bool IsPlayersMode => !IsTeamMode;
     public bool IsPlayerSides => IsPlayersMode && !IsPlayerIndividuals;
@@ -210,7 +211,11 @@ public partial class StrengthMeterViewModel : ObservableObject
         if (_suppressDateReload)
             return;
         ClearResult();
-        _ = LoadAsync();
+        // While the filter sheet is open, load once when it closes instead of on every change.
+        if (FilterSheet.IsOpen)
+            FilterSheet.Defer(this, reload => { if (reload) _ = LoadAsync(); });
+        else
+            _ = LoadAsync();
     }
 
     /// <summary>Selected range as the stats API expects it: [from, to + 1 day).</summary>
@@ -243,15 +248,19 @@ public partial class StrengthMeterViewModel : ObservableObject
     [RelayCommand]
     private void UsePlayerIndividuals() => IsPlayerIndividuals = true;
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public async Task LoadAsync()
     {
+        // The newest load wins; an older one still running must not write over it.
+        var gen = ++_loadGen;
         try
         {
             IsBusy = true;
             ErrorMessage = null;
             await FormatFilter.EnsureLoadedAsync().ConfigureAwait(true);
             await EventScope.EnsureLoadedAsync().ConfigureAwait(true);
+            if (gen != _loadGen)
+                return;
             if (!TryDateRange(out var fromUtc, out var toExclusiveUtc, out var dateError))
             {
                 ErrorMessage = dateError;
@@ -276,6 +285,8 @@ public partial class StrengthMeterViewModel : ObservableObject
                 matchIds: EventScope.MatchIds);
 
             await Task.WhenAll(teamsTask, playersTask, boardTask).ConfigureAwait(true);
+            if (gen != _loadGen)
+                return;
 
             TeamPicks.Clear();
             foreach (var t in teamsTask.Result.OrderBy(t => t.Name))
@@ -327,6 +338,8 @@ public partial class StrengthMeterViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            if (gen != _loadGen)
+                return;
             ErrorMessage = NetworkUi.IsNetworkFailure(ex)
                 ? "Offline — Strength Meter needs internet."
                 : $"Could not load Strength Meter. {ex.Message}";
@@ -335,7 +348,8 @@ public partial class StrengthMeterViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
+            if (gen == _loadGen)
+                IsBusy = false;
         }
     }
 
@@ -620,7 +634,7 @@ public partial class StrengthMeterViewModel : ObservableObject
     private static Color AccentAt(int index)
         => SideAccents[index % SideAccents.Length];
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ClearFiltersAsync()
     {
         FormatFilter.ClearSelection();

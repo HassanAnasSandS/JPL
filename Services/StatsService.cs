@@ -16,11 +16,15 @@ public interface IStatsService
     Task<IReadOnlyList<ApiMatchSummaryDto>> GetPlayerMatchesAsync(Guid playerId, CancellationToken ct = default);
     Task<IReadOnlyList<PlayerTournamentHistoryItem>> GetPlayerTournamentHistoryAsync(Guid playerId, CancellationToken ct = default);
     Task<IReadOnlyList<PlayerSeriesHistoryItem>> GetPlayerSeriesHistoryAsync(Guid playerId, CancellationToken ct = default);
-    Task<IReadOnlyList<ConfrontationStat>> GetBattingVsBowlersAsync(Guid batterId, string source = "matches", CancellationToken ct = default);
-    Task<IReadOnlyList<ConfrontationStat>> GetBowlingVsBattersAsync(Guid bowlerId, string source = "matches", CancellationToken ct = default);
-    Task<IReadOnlyList<FieldingVsStat>> GetFieldingVsAsync(Guid fielderId, string source = "matches", CancellationToken ct = default);
-    Task<IReadOnlyList<CaptainVsStat>> GetCaptainVsAsync(Guid playerId, CancellationToken ct = default);
-    Task<IReadOnlyList<PartnershipStat>> GetPartnershipsAsync(Guid playerId, CancellationToken ct = default);
+    Task<IReadOnlyList<ConfrontationStat>> GetBattingVsBowlersAsync(Guid batterId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default);
+    Task<IReadOnlyList<ConfrontationStat>> GetBowlingVsBattersAsync(Guid bowlerId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default);
+    Task<IReadOnlyList<FieldingVsStat>> GetFieldingVsAsync(Guid fielderId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default);
+    Task<IReadOnlyList<CaptainVsStat>> GetCaptainVsAsync(Guid playerId, HeadToHeadFilter? filter = null, CancellationToken ct = default);
+    Task<IReadOnlyList<PartnershipStat>> GetPartnershipsAsync(Guid playerId, HeadToHeadFilter? filter = null, CancellationToken ct = default);
+    /// <summary>One player's batting record per batting position, under the leaderboard's filters.</summary>
+    Task<IReadOnlyList<BattingPositionStat>> GetBattingPositionsAsync(
+        Guid playerId, HeadToHeadFilter filter, bool asCaptain = false, Guid? captainPlayerId = null,
+        bool captainOpponentSide = false, bool asPlayer = false, CancellationToken ct = default);
     Task<IReadOnlyList<PartnershipMatchStat>> GetPartnershipMatchesAsync(
         Guid playerId,
         Guid partnerId,
@@ -784,54 +788,69 @@ public sealed partial class StatsService : IStatsService
         }).ToList();
     }
 
-    public async Task<IReadOnlyList<ConfrontationStat>> GetBattingVsBowlersAsync(Guid batterId, string source = "matches", CancellationToken ct = default)
+    public async Task<IReadOnlyList<ConfrontationStat>> GetBattingVsBowlersAsync(Guid batterId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default)
     {
         // League Admin: computed from this device's local database, never the server.
         if (CanUseLocalLeagueData)
-            return await LocalBattingVsBowlersAsync(batterId, source, ct).ConfigureAwait(false);
+            return await LocalBattingVsBowlersAsync(batterId, source, filter, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
-        return await GetCachedOrFetchAsync(nameof(GetBattingVsBowlersAsync), new { batterId, source },
-            () => _api.GetBattingVsBowlersAsync(batterId, source, ct), ct).ConfigureAwait(false);
+        return await GetCachedOrFetchAsync(nameof(GetBattingVsBowlersAsync), new { batterId, source, filter },
+            () => _api.GetBattingVsBowlersAsync(batterId, source, filter, ct), ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<ConfrontationStat>> GetBowlingVsBattersAsync(Guid bowlerId, string source = "matches", CancellationToken ct = default)
+    public async Task<IReadOnlyList<ConfrontationStat>> GetBowlingVsBattersAsync(Guid bowlerId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default)
     {
         // League Admin: computed from this device's local database, never the server.
         if (CanUseLocalLeagueData)
-            return await LocalBowlingVsBattersAsync(bowlerId, source, ct).ConfigureAwait(false);
+            return await LocalBowlingVsBattersAsync(bowlerId, source, filter, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
-        return await GetCachedOrFetchAsync(nameof(GetBowlingVsBattersAsync), new { bowlerId, source },
-            () => _api.GetBowlingVsBattersAsync(bowlerId, source, ct), ct).ConfigureAwait(false);
+        return await GetCachedOrFetchAsync(nameof(GetBowlingVsBattersAsync), new { bowlerId, source, filter },
+            () => _api.GetBowlingVsBattersAsync(bowlerId, source, filter, ct), ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<FieldingVsStat>> GetFieldingVsAsync(Guid fielderId, string source = "matches", CancellationToken ct = default)
+    public async Task<IReadOnlyList<FieldingVsStat>> GetFieldingVsAsync(Guid fielderId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default)
     {
         // League Admin: computed from this device's local database, never the server.
         if (CanUseLocalLeagueData)
-            return await LocalFieldingVsAsync(fielderId, source, ct).ConfigureAwait(false);
+            return await LocalFieldingVsAsync(fielderId, source, filter, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
-        return await GetCachedOrFetchAsync(nameof(GetFieldingVsAsync), new { fielderId, source },
-            () => _api.GetFieldingVsAsync(fielderId, source, ct), ct).ConfigureAwait(false);
+        return await GetCachedOrFetchAsync(nameof(GetFieldingVsAsync), new { fielderId, source, filter },
+            () => _api.GetFieldingVsAsync(fielderId, source, filter, ct), ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<CaptainVsStat>> GetCaptainVsAsync(Guid playerId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<CaptainVsStat>> GetCaptainVsAsync(Guid playerId, HeadToHeadFilter? filter = null, CancellationToken ct = default)
     {
         // League Admin: computed from this device's local database, never the server.
         if (CanUseLocalLeagueData)
-            return await LocalCaptainVsAsync(playerId, ct).ConfigureAwait(false);
+            return await LocalCaptainVsAsync(playerId, filter, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
-        return await GetCachedOrFetchAsync(nameof(GetCaptainVsAsync), new { playerId },
-            () => _api.GetCaptainVsAsync(playerId, ct), ct).ConfigureAwait(false);
+        return await GetCachedOrFetchAsync(nameof(GetCaptainVsAsync), new { playerId, filter },
+            () => _api.GetCaptainVsAsync(playerId, filter, ct), ct).ConfigureAwait(false);
     }
 
-    public async Task<IReadOnlyList<PartnershipStat>> GetPartnershipsAsync(Guid playerId, CancellationToken ct = default)
+    public async Task<IReadOnlyList<PartnershipStat>> GetPartnershipsAsync(Guid playerId, HeadToHeadFilter? filter = null, CancellationToken ct = default)
     {
         // League Admin: computed from this device's local database, never the server.
         if (CanUseLocalLeagueData)
-            return await LocalPartnershipsAsync(playerId, ct).ConfigureAwait(false);
+            return await LocalPartnershipsAsync(playerId, filter, ct).ConfigureAwait(false);
         await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
-        return await GetCachedOrFetchAsync(nameof(GetPartnershipsAsync), new { playerId },
-            () => _api.GetPartnershipsAsync(playerId, ct), ct).ConfigureAwait(false);
+        return await GetCachedOrFetchAsync(nameof(GetPartnershipsAsync), new { playerId, filter },
+            () => _api.GetPartnershipsAsync(playerId, filter, ct), ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<BattingPositionStat>> GetBattingPositionsAsync(
+        Guid playerId, HeadToHeadFilter filter, bool asCaptain = false, Guid? captainPlayerId = null,
+        bool captainOpponentSide = false, bool asPlayer = false, CancellationToken ct = default)
+    {
+        // League Admin: computed from this device's local database, never the server.
+        if (CanUseLocalLeagueData)
+            return await LocalBattingPositionsAsync(playerId, filter, asCaptain, captainPlayerId,
+                captainOpponentSide, asPlayer, ct).ConfigureAwait(false);
+        await FlushCompletedMatchesAsync(ct).ConfigureAwait(false);
+        return await GetCachedOrFetchAsync(nameof(GetBattingPositionsAsync),
+            new { playerId, filter, asCaptain, captainPlayerId, captainOpponentSide, asPlayer },
+            () => _api.GetBattingPositionsAsync(playerId, filter, asCaptain, captainPlayerId,
+                captainOpponentSide, asPlayer, ct), ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<PartnershipMatchStat>> GetPartnershipMatchesAsync(

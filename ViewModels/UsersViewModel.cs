@@ -43,8 +43,7 @@ public partial class UsersViewModel : ObservableObject
     private readonly IAuthService _auth;
     private readonly IUsersModuleGate _gate;
     private readonly ILeagueService _leagues;
-    private int _loadGen;
-    private int _loadBusy;
+    private readonly ListLoadGate _loads = new();
     private int _filterGen;
     private int _suppressFilter;
 
@@ -190,10 +189,10 @@ public partial class UsersViewModel : ObservableObject
         Items.Clear();
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public Task LoadAsync() => ReloadAsync();
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ReloadAsync()
     {
         CanWrite = _auth.Current?.CanManageUsers == true;
@@ -210,6 +209,8 @@ public partial class UsersViewModel : ObservableObject
             return;
         }
 
+        _filterGen++; // a search still waiting to start is covered by this reload
+        _loads.Restart();
         HasMore = true;
         Items.Clear();
         OnPropertyChanged(nameof(CountLabel));
@@ -225,16 +226,15 @@ public partial class UsersViewModel : ObservableObject
         await ReloadAsync().ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task LoadMoreAsync()
     {
         CanWrite = _auth.Current?.CanManageUsers == true;
         if (!CanWrite || !_gate.IsUnlocked)
             return;
-        if (!HasMore || Interlocked.Exchange(ref _loadBusy, 1) == 1)
+        if (!HasMore || !_loads.TryBegin(out var load))
             return;
 
-        var gen = Interlocked.Increment(ref _loadGen);
         try
         {
             if (Items.Count == 0)
@@ -246,14 +246,14 @@ public partial class UsersViewModel : ObservableObject
 
             if (Items.Count == 0)
                 await LoadLeagueFilterOptionsAsync().ConfigureAwait(true);
-            if (gen != Volatile.Read(ref _loadGen))
+            if (!_loads.IsCurrent(load))
                 return;
 
             var leagueId = SelectedLeagueFilter is { } league && league.Id != Guid.Empty ? league.Id : (Guid?)null;
             var role = SelectedRoleFilter?.Role?.ToString();
             var page = await _users.GetPageAsync(Items.Count, NameFilter, StatusFilter, leagueId, role)
                 .ConfigureAwait(true);
-            if (gen != Volatile.Read(ref _loadGen))
+            if (!_loads.IsCurrent(load))
                 return;
 
             TotalCount = page.TotalCount;
@@ -265,7 +265,7 @@ public partial class UsersViewModel : ObservableObject
         }
         catch (Exception ex)
         {
-            if (gen != Volatile.Read(ref _loadGen))
+            if (!_loads.IsCurrent(load))
                 return;
             ErrorMessage = NetworkUi.IsNetworkFailure(ex)
                 ? "Offline — Users module needs internet / API."
@@ -281,12 +281,11 @@ public partial class UsersViewModel : ObservableObject
         }
         finally
         {
-            if (gen == Volatile.Read(ref _loadGen))
+            if (_loads.End(load))
             {
                 IsBusy = false;
                 IsLoadingMore = false;
             }
-            Interlocked.Exchange(ref _loadBusy, 0);
         }
     }
 

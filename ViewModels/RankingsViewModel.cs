@@ -11,7 +11,7 @@ public partial class RankingsViewModel : ObservableObject
     private readonly StatsViewModel _statsVm;
     public FormatFilterViewModel FormatFilter { get; }
     public EventScopeFilterViewModel EventScope { get; }
-    private int _loadBusy;
+    private readonly ListLoadGate _loads = new();
     private int _filterGen;
 
     public ObservableCollection<RankingRow> VisibleRows { get; } = new();
@@ -96,13 +96,20 @@ public partial class RankingsViewModel : ObservableObject
     partial void OnNameFilterChanged(string value)
     {
         OnPropertyChanged(nameof(HasActiveFilters));
-        _ = ReloadDebouncedAsync();
+        if (FilterSheet.IsOpen)
+            FilterSheet.Defer(this, reload => { if (reload) _ = ReloadAsync(); });
+        else
+            _ = ReloadDebouncedAsync();
     }
 
     partial void OnTotalCountChanged(int value) => OnPropertyChanged(nameof(CountLabel));
 
     partial void OnFilterByDateChanged(bool value)
         => OnPropertyChanged(nameof(HasActiveFilters));
+
+    // Picking a date switches the date filter on.
+    partial void OnFromDateChanged(DateTime value) => FilterByDate = true;
+    partial void OnToDateChanged(DateTime value) => FilterByDate = true;
 
     partial void OnSelectedCategoryChanged(int value)
     {
@@ -124,12 +131,14 @@ public partial class RankingsViewModel : ObservableObject
         OnPropertyChanged(nameof(CanOpenCareer));
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public Task LoadAsync() => ReloadAsync();
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ReloadAsync()
     {
+        _filterGen++; // a search still waiting to start is covered by this reload
+        _loads.Restart();
         HasMore = true;
         VisibleRows.Clear();
         OnPropertyChanged(nameof(CountLabel));
@@ -145,10 +154,10 @@ public partial class RankingsViewModel : ObservableObject
         await ReloadAsync().ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task LoadMoreAsync()
     {
-        if (!HasMore || Interlocked.Exchange(ref _loadBusy, 1) == 1)
+        if (!HasMore || !_loads.TryBegin(out var load))
             return;
 
         try
@@ -187,6 +196,8 @@ public partial class RankingsViewModel : ObservableObject
                     EventScope.SeriesIds,
                     EventScope.MatchIds)
                 .ConfigureAwait(true);
+            if (!_loads.IsCurrent(load))
+                return;
             TotalCount = page.TotalCount;
             ListPaging.Append(VisibleRows, page.Items, r => r.PlayerId);
             RankingBars.Apply(VisibleRows);
@@ -195,6 +206,8 @@ public partial class RankingsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            if (!_loads.IsCurrent(load))
+                return;
             if (VisibleRows.Count == 0)
             {
                 VisibleRows.Clear();
@@ -208,9 +221,11 @@ public partial class RankingsViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
-            IsLoadingMore = false;
-            Interlocked.Exchange(ref _loadBusy, 0);
+            if (_loads.End(load))
+            {
+                IsBusy = false;
+                IsLoadingMore = false;
+            }
         }
     }
 
@@ -228,23 +243,22 @@ public partial class RankingsViewModel : ObservableObject
         };
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ClearFiltersAsync()
     {
         NameFilter = string.Empty;
-        FilterByDate = false;
         FromDate = new DateTime(DateTime.Today.Year, 1, 1);
         ToDate = DateTime.Today;
+        FilterByDate = false;
         FormatFilter.ClearSelection();
         EventScope.Clear();
         OnPropertyChanged(nameof(HasActiveFilters));
         await LoadAsync().ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ApplyDateRangeAsync()
     {
-        FilterByDate = true;
         OnPropertyChanged(nameof(HasActiveFilters));
         await LoadAsync().ConfigureAwait(true);
     }

@@ -14,13 +14,15 @@ public partial class StatsViewModel : ObservableObject
     public ExpensesViewModel Expenses { get; }
     public FormatFilterViewModel FormatFilter { get; }
     public EventScopeFilterViewModel EventScope { get; }
+    public HeadToHeadFilterViewModel HeadToHeadFilters { get; }
     public StatsColumnVisibilityViewModel Columns { get; }
     private Guid? _venuesLeagueId;
     private string _sortColumn = "PlayerName";
     private bool _sortAscending = true;
     /// <summary>Shell route to return to when leaving player detail (e.g. "//rankings"). Null = stay on Statistics table.</summary>
     private string? _detailReturnRoute;
-    private int _loadBusy;
+    private readonly ListLoadGate _loads = new();
+    private int _positionsGen;
     private int _filterGen;
     private int _detailGen;
     private int _partnershipLoadGen;
@@ -41,6 +43,7 @@ public partial class StatsViewModel : ObservableObject
     public ObservableCollection<CaptainVsStat> CaptainVs { get; } = new();
     public ObservableCollection<PartnershipStat> Partnerships { get; } = new();
     public ObservableCollection<PartnershipMatchStat> PartnershipMatchDetails { get; } = new();
+    public ObservableCollection<BattingPositionStat> BattingPositions { get; } = new();
     public ObservableCollection<ApiMatchSummaryDto> PlayerMatchHistory { get; } = new();
     public ObservableCollection<PlayerTournamentHistoryItem> PlayerTournamentHistory { get; } = new();
     public ObservableCollection<PlayerSeriesHistoryItem> PlayerSeriesHistory { get; } = new();
@@ -80,6 +83,11 @@ public partial class StatsViewModel : ObservableObject
     [ObservableProperty] private bool isLoadingPartnershipDetails;
     [ObservableProperty] private string? partnershipDetailsError;
     [ObservableProperty] private PartnershipStat? selectedPartnershipPair;
+    [ObservableProperty] private bool showBattingPositions;
+    [ObservableProperty] private bool isLoadingBattingPositions;
+    [ObservableProperty] private string? battingPositionsError;
+    [ObservableProperty] private string battingPositionsTitle = string.Empty;
+    [ObservableProperty] private string battingPositionsHint = string.Empty;
     [ObservableProperty] private bool showPlayerMatchHistory;
     [ObservableProperty] private bool isLoadingPlayerMatchHistory;
     [ObservableProperty] private string? playerMatchHistoryError;
@@ -264,6 +272,12 @@ public partial class StatsViewModel : ObservableObject
             OnPropertyChanged(nameof(ShowPlayerContributionGroup));
             OnPropertyChanged(nameof(ShowPartnerContributionGroup));
         };
+        HeadToHeadFilters = new HeadToHeadFilterViewModel(formats, stats, league, VenueOptions);
+        HeadToHeadFilters.Applied += (_, _) =>
+        {
+            if (ShowDetail)
+                _ = SelectedTeam is not null ? LoadTeamVsAsync() : LoadPlayerDetailsAsync();
+        };
         FormatFilter.Committed += (_, _) => _ = LoadAsync();
         FormatFilter.PropertyChanged += (_, e) =>
         {
@@ -332,7 +346,10 @@ public partial class StatsViewModel : ObservableObject
             Expenses.NameFilter = value;
             return;
         }
-        _ = ReloadDebouncedAsync();
+        if (FilterSheet.IsOpen)
+            FilterSheet.Defer(this, reload => { if (reload) _ = ReloadAsync(); });
+        else
+            _ = ReloadDebouncedAsync();
     }
 
     partial void OnTotalCountChanged(int value) => OnPropertyChanged(nameof(CountLabel));
@@ -616,14 +633,16 @@ public partial class StatsViewModel : ObservableObject
         OnPropertyChanged(nameof(SortAscending));
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public Task LoadAsync() => ReloadAsync();
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ReloadAsync()
     {
         if (ShowDetail)
             return;
+        _filterGen++; // a search still waiting to start is covered by this reload
+        _loads.Restart();
         if (IsNetsAwardsStats)
         {
             await ReloadNetsAwardsAsync().ConfigureAwait(true);
@@ -636,6 +655,8 @@ public partial class StatsViewModel : ObservableObject
         }
         if (IsExpenseStats)
         {
+            IsBusy = false;
+            IsLoadingMore = false;
             Expenses.NameFilter = PlayerNameFilter;
             await Expenses.LoadAsync().ConfigureAwait(true);
             return;
@@ -824,7 +845,7 @@ public partial class StatsViewModel : ObservableObject
         await ReloadAsync().ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task LoadMoreAsync()
     {
         if (ShowDetail)
@@ -839,7 +860,7 @@ public partial class StatsViewModel : ObservableObject
             await LoadMoreNetsAwardsAsync().ConfigureAwait(true);
             return;
         }
-        if (!HasMore || Interlocked.Exchange(ref _loadBusy, 1) == 1)
+        if (!HasMore || !_loads.TryBegin(out var load))
             return;
 
         try
@@ -880,7 +901,7 @@ public partial class StatsViewModel : ObservableObject
                         skip, PlayerNameFilter, _sortColumn, _sortAscending, from, toExclusive, venueId, formatIds,
                         tournamentIds, seriesIds, matchIds)
                     .ConfigureAwait(true);
-                if (!IsTeamStats)
+                if (!_loads.IsCurrent(load) || !IsTeamStats)
                     return;
                 TotalCount = page.TotalCount;
                 foreach (var row in page.Items)
@@ -901,7 +922,7 @@ public partial class StatsViewModel : ObservableObject
                     captainOpponentSide: ShowCaptainPlayerScope && CaptainOpponentSide,
                     asPlayer: ShowAsCaptainFilter && FilterAsPlayer)
                 .ConfigureAwait(true);
-            if (IsTeamStats)
+            if (!_loads.IsCurrent(load) || IsTeamStats)
                 return;
             TotalCount = board.TotalCount;
             var pageItems = board.Items as IList<PlayerCareerSummary> ?? board.Items.ToList();
@@ -911,6 +932,8 @@ public partial class StatsViewModel : ObservableObject
                 await FillMissingTournamentStreaksAsync(pageItems).ConfigureAwait(true);
             else if (IsMatchesSource && IsSeriesStats)
                 await FillMissingSeriesStreaksAsync(pageItems).ConfigureAwait(true);
+            if (!_loads.IsCurrent(load))
+                return;
             // Hosted API may sort streak columns as all-zeros; re-order after client fill.
             pageItems = ReorderStreakPageIfNeeded(pageItems, skip);
             foreach (var row in pageItems)
@@ -924,6 +947,8 @@ public partial class StatsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            if (!_loads.IsCurrent(load))
+                return;
             if ((IsTeamStats ? TeamLeaderboard.Count : Leaderboard.Count) == 0)
             {
                 Leaderboard.Clear();
@@ -943,10 +968,12 @@ public partial class StatsViewModel : ObservableObject
         }
         finally
         {
-            if (!ShowDetail)
-                IsBusy = false;
-            IsLoadingMore = false;
-            Interlocked.Exchange(ref _loadBusy, 0);
+            if (_loads.End(load))
+            {
+                if (!ShowDetail)
+                    IsBusy = false;
+                IsLoadingMore = false;
+            }
         }
     }
 
@@ -974,14 +1001,14 @@ public partial class StatsViewModel : ObservableObject
         SortedByText = $"{DisplayName(_sortColumn)} {dir}  ·  tap a column to sort";
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ApplyFiltersAsync()
     {
         ShowFilters = false;
         await LoadAsync().ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ClearFiltersAsync()
     {
         PlayerNameFilter = string.Empty;
@@ -1305,6 +1332,74 @@ public partial class StatsViewModel : ObservableObject
         SelectedPartnershipPair = null;
     }
 
+    /// <summary>Batting table row button: this player's record at every batting position.</summary>
+    [RelayCommand(AllowConcurrentExecutions = true)]
+    private async Task OpenBattingPositionsAsync(PlayerCareerSummary? row)
+    {
+        if (row is null || row.PlayerId == Guid.Empty)
+            return;
+
+        var generation = ++_positionsGen;
+        BattingPositions.Clear();
+        BattingPositionsTitle = $"{row.PlayerName} · Batting positions";
+        BattingPositionsHint = HasActiveFilters
+            ? "Under the filters selected on Statistics"
+            : "All completed matches";
+        BattingPositionsError = null;
+        ShowBattingPositions = true;
+        if (!TryDateRange(out var from, out var toExclusive, out var dateError))
+        {
+            BattingPositionsError = dateError;
+            return;
+        }
+
+        IsLoadingBattingPositions = true;
+        try
+        {
+            var filter = new HeadToHeadFilter
+            {
+                FromUtc = from,
+                ToExclusiveUtc = toExclusive,
+                VenueId = SelectedVenue is { Id: var id } && id != Guid.Empty ? id : null,
+                FormatIds = FormatFilter.SelectedIds?.ToArray(),
+                TournamentIds = EventScope.TournamentIds?.ToArray(),
+                SeriesIds = EventScope.SeriesIds?.ToArray(),
+                MatchIds = EventScope.MatchIds?.ToArray()
+            };
+            var rows = await _stats.GetBattingPositionsAsync(
+                    row.PlayerId, filter,
+                    asCaptain: ShowAsCaptainFilter && FilterAsCaptain,
+                    captainPlayerId: ShowCaptainFilter && SelectedCaptain is { Id: var captainId } && captainId != Guid.Empty ? captainId : null,
+                    captainOpponentSide: ShowCaptainPlayerScope && CaptainOpponentSide,
+                    asPlayer: ShowAsCaptainFilter && FilterAsPlayer)
+                .ConfigureAwait(true);
+            if (generation != _positionsGen)
+                return;
+            foreach (var item in rows)
+                BattingPositions.Add(item);
+        }
+        catch (Exception ex)
+        {
+            if (generation == _positionsGen)
+                BattingPositionsError = NetworkUi.IsNetworkFailure(ex)
+                    ? "Offline — batting positions need internet."
+                    : ex.Message;
+        }
+        finally
+        {
+            if (generation == _positionsGen)
+                IsLoadingBattingPositions = false;
+        }
+    }
+
+    [RelayCommand]
+    private void CloseBattingPositions()
+    {
+        _positionsGen++;
+        ShowBattingPositions = false;
+        IsLoadingBattingPositions = false;
+    }
+
     [RelayCommand]
     private async Task OpenPlayerAsync(PlayerCareerSummary? row)
     {
@@ -1382,6 +1477,7 @@ public partial class StatsViewModel : ObservableObject
         FieldingVs.Clear();
         CaptainVs.Clear();
         SetDetailSource(returnRoute: null);
+        HeadToHeadFilters.CopyFrom(this, withSelection: true);
         SelectedCareer = row;
         DetailTitle = row.PlayerName;
         if (HeadToHeadMode != 0)
@@ -1721,6 +1817,7 @@ public partial class StatsViewModel : ObservableObject
         CaptainVs.Clear();
         TeamSquad.Clear();
         SetDetailSource(returnRoute: null);
+        HeadToHeadFilters.CopyFrom(this, withSelection: true);
         SelectedTeam = row;
         ShowDetail = true;
         DetailTitle = row.TeamName;
@@ -1755,6 +1852,11 @@ public partial class StatsViewModel : ObservableObject
                 return;
             }
 
+            // Coming from another page: its numbers are not under this table's filters.
+            await FormatFilter.EnsureLoadedAsync().ConfigureAwait(true);
+            await EventScope.EnsureLoadedAsync().ConfigureAwait(true);
+            await EnsureVenuesLoadedForCurrentLeagueAsync().ConfigureAwait(true);
+            HeadToHeadFilters.CopyFrom(this, withSelection: false);
             SelectedCareer = career;
             DetailTitle = career.PlayerName;
             if (HeadToHeadMode != 0)
@@ -1835,10 +1937,16 @@ public partial class StatsViewModel : ObservableObject
             FieldingVs.Clear();
             CaptainVs.Clear();
             Partnerships.Clear();
+            var filter = HeadToHeadFilters.Build(out var filterError);
+            if (filter is null)
+            {
+                ErrorMessage = filterError;
+                return;
+            }
             if (IsPartnershipTab)
             {
                 ConfrontationHeader = $"Partnerships — {SelectedCareer.PlayerName}";
-                var partnershipRows = await _stats.GetPartnershipsAsync(playerId).ConfigureAwait(true);
+                var partnershipRows = await _stats.GetPartnershipsAsync(playerId, filter).ConfigureAwait(true);
                 if (gen != _detailGen) return;
                 foreach (var row in partnershipRows) Partnerships.Add(row);
                 return;
@@ -1846,7 +1954,7 @@ public partial class StatsViewModel : ObservableObject
             if (captain)
             {
                 ConfrontationHeader = $"Captain vs captain — {SelectedCareer.PlayerName}";
-                var rows = await _stats.GetCaptainVsAsync(playerId).ConfigureAwait(true);
+                var rows = await _stats.GetCaptainVsAsync(playerId, filter).ConfigureAwait(true);
                 if (gen != _detailGen) return;
                 foreach (var r in rows)
                     CaptainVs.Add(r);
@@ -1857,7 +1965,7 @@ public partial class StatsViewModel : ObservableObject
                 ConfrontationHeader = nets
                     ? $"Nets 1 vs 1 — fielding vs batters — {SelectedCareer.PlayerName}"
                     : $"Fielding vs batters — {SelectedCareer.PlayerName}";
-                var rows = await _stats.GetFieldingVsAsync(playerId, nets ? "nets" : "matches").ConfigureAwait(true);
+                var rows = await _stats.GetFieldingVsAsync(playerId, nets ? "nets" : "matches", filter).ConfigureAwait(true);
                 if (gen != _detailGen) return;
                 foreach (var r in rows)
                     FieldingVs.Add(r);
@@ -1868,7 +1976,7 @@ public partial class StatsViewModel : ObservableObject
                 ConfrontationHeader = nets
                     ? $"Nets 1 vs 1 — batting vs bowlers — {SelectedCareer.PlayerName}"
                     : $"Batting vs bowlers — {SelectedCareer.PlayerName}";
-                var rows = await _stats.GetBattingVsBowlersAsync(playerId, nets ? "nets" : "matches").ConfigureAwait(true);
+                var rows = await _stats.GetBattingVsBowlersAsync(playerId, nets ? "nets" : "matches", filter).ConfigureAwait(true);
                 if (gen != _detailGen) return;
                 foreach (var r in rows) Confrontations.Add(r);
             }
@@ -1877,7 +1985,7 @@ public partial class StatsViewModel : ObservableObject
                 ConfrontationHeader = nets
                     ? $"Nets 1 vs 1 — bowling vs batters — {SelectedCareer.PlayerName}"
                     : $"Bowling vs batters — {SelectedCareer.PlayerName}";
-                var rows = await _stats.GetBowlingVsBattersAsync(playerId, nets ? "nets" : "matches").ConfigureAwait(true);
+                var rows = await _stats.GetBowlingVsBattersAsync(playerId, nets ? "nets" : "matches", filter).ConfigureAwait(true);
                 if (gen != _detailGen) return;
                 foreach (var r in rows) Confrontations.Add(r);
             }
@@ -1966,23 +2074,21 @@ public partial class StatsViewModel : ObservableObject
             IsBusy = true;
             ErrorMessage = null;
             TeamVs.Clear();
-            DateTime? from = null;
-            DateTime? toExclusive = null;
-            if (FilterByDate)
+            var filter = HeadToHeadFilters.Build(out var filterError);
+            if (filter is null)
             {
-                from = FromDate.Date;
-                toExclusive = ToDate.Date.AddDays(1);
+                ErrorMessage = filterError;
+                return;
             }
-            Guid? venueId = SelectedVenue is { Id: var id } && id != Guid.Empty ? id : null;
             var rows = await _stats.GetTeamVsAsync(
                     teamId,
-                    from,
-                    toExclusive,
-                    venueId,
-                    FormatFilter.SelectedIds,
-                    EventScope.TournamentIds,
-                    EventScope.SeriesIds,
-                    EventScope.MatchIds)
+                    filter.FromUtc,
+                    filter.ToExclusiveUtc,
+                    filter.VenueId,
+                    filter.FormatIds,
+                    filter.TournamentIds,
+                    filter.SeriesIds,
+                    filter.MatchIds)
                 .ConfigureAwait(true);
             if (gen != _detailGen || SelectedTeam is null || !ShowDetail)
                 return;

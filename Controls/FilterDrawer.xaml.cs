@@ -1,4 +1,5 @@
 using System.Windows.Input;
+using JPL.Services;
 using Microsoft.Maui.Controls.Shapes;
 
 namespace JPL.Controls;
@@ -48,6 +49,7 @@ public partial class FilterDrawer : ContentView
     private Border? _sheet;
     private bool _wide;
     private bool _moving;
+    private bool _reloadOnClose = true;
 
     public FilterDrawer()
     {
@@ -183,8 +185,17 @@ public partial class FilterDrawer : ContentView
         _moving = true;
         try
         {
-            BuildOverlay(page, host);
+            try
+            {
+                BuildOverlay(page, host);
+            }
+            catch
+            {
+                Remove(); // never leave half a sheet behind: the button must work on the next tap
+                throw;
+            }
             IsOpen = true;
+            FilterSheet.Opened();
             _current = new WeakReference<FilterDrawer>(this);
             // Let the sheet lay out off-screen first, so the slide has no jump.
             await Task.Delay(16);
@@ -198,11 +209,16 @@ public partial class FilterDrawer : ContentView
         }
     }
 
-    private async Task CloseAsync()
+    /// <param name="reload">False when Apply runs its own command right after closing.</param>
+    private async Task CloseAsync(bool reload = true)
     {
-        if (_moving || !IsOpen || _sheet is null || _scrim is null)
+        // A tap during the opening slide still counts: wait for the slide, then close.
+        while (_moving)
+            await Task.Delay(16);
+        if (!IsOpen || _sheet is null || _scrim is null)
             return;
 
+        _reloadOnClose = reload;
         _moving = true;
         try
         {
@@ -335,11 +351,14 @@ public partial class FilterDrawer : ContentView
             Style = Theme.Palette.GetStyle("GoldButton"),
             MinimumHeightRequest = 48
         };
-        apply.Clicked += (_, _) =>
+        apply.Clicked += async (_, _) =>
         {
+            if (!IsOpen)
+                return;
+            // Close first: rebuilding the list during the slide made the sheet stutter.
+            await CloseAsync(reload: ApplyCommand is null);
             if (ApplyCommand?.CanExecute(null) == true)
                 ApplyCommand.Execute(null);
-            _ = CloseAsync();
         };
 
         var footer = new Grid
@@ -360,11 +379,21 @@ public partial class FilterDrawer : ContentView
             if (DrawerContent?.Parent is ScrollView scroll)
                 scroll.Content = null;
             (_overlay.Parent as Grid)?.Children.Remove(_overlay);
+            // The native controls cannot be shown a second time (the next open failed and the
+            // button looked dead), so drop them: each open builds them again from the same view.
+            _overlay.DisconnectHandlers();
+            DrawerContent?.DisconnectHandlers();
         }
         _overlay = null;
         _scrim = null;
         _sheet = null;
+        var wasOpen = IsOpen;
         IsOpen = false;
+        if (!wasOpen)
+            return;
+        var reload = _reloadOnClose;
+        _reloadOnClose = true;
+        FilterSheet.Closed(reload);
     }
 
     private Page? FindPage()

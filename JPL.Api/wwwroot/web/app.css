@@ -527,3 +527,11 @@ html,body{overflow-x:clip}
 .rwa:hover{background:#096640}
 .rview{display:inline-block;margin-top:16px;font-weight:700}
 @media (max-width:520px){.modal.reg{padding:10px}.rtwo{grid-template-columns:1fr}.btn.rwa{padding:0 14px;font-size:15px}}
+/* head to head filters, batting positions */
+.h2hf{background:#fff;border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:0 0 14px}
+.h2hf .row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.h2hf input[type=date]{min-width:0;width:160px;height:42px;padding:0 8px}
+.posb{margin-left:auto;flex:none;border:1px solid var(--line);background:var(--goldSoft);color:var(--navy);border-radius:9px;height:30px;padding:0 9px;font-weight:800;font-size:12px;cursor:pointer}
+.posb:hover{background:var(--gold)}
+.t tr.none td{color:var(--hint)}
+@media (max-width:520px){.h2hf input[type=date]{width:calc(50% - 42px)}}

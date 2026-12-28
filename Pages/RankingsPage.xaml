@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:jpl="clr-namespace:JPL"
              xmlns:vm="clr-namespace:JPL.ViewModels"
              xmlns:svc="clr-namespace:JPL.Services"
              xmlns:ctrl="clr-namespace:JPL.Controls"
@@ -128,6 +129,13 @@
                            Text="{Binding NameFilter}" />
                 <ctrl:FormatMultiSelectView BindingContext="{Binding FormatFilter}" />
                 <ctrl:EventScopeFilterView BindingContext="{Binding EventScope}" />
+                <HorizontalStackLayout Spacing="4" VerticalOptions="Center" jpl:ToggleOnTap.Enable="True">
+                    <CheckBox IsChecked="{Binding FilterByDate}" VerticalOptions="Center" />
+                    <Label Text="Date"
+                           VerticalOptions="Center"
+                           FontSize="12"
+                           Style="{StaticResource MutedLabel}" />
+                </HorizontalStackLayout>
                 <Grid ColumnDefinitions="Auto,*,Auto,*" ColumnSpacing="8">
                     <Label Text="From"
                            VerticalOptions="Center"

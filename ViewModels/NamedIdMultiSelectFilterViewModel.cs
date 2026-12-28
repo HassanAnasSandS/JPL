@@ -55,6 +55,9 @@ public sealed partial class NamedIdMultiSelectFilterViewModel : ObservableObject
 
     public bool HasSelection => Options.Any(o => o.IsSelected);
     public bool HasOptions => Options.Count > 0;
+    public bool HasNoOptions => Options.Count == 0;
+    /// <summary>Dropdown list height: grows with the options up to five rows, then scrolls.</summary>
+    public double ListHeight => Math.Min(Options.Count, 5) * 44;
 
     /// <summary>Null means no filter (nothing checked).</summary>
     public IReadOnlyList<Guid>? SelectedIds
@@ -67,6 +70,16 @@ public sealed partial class NamedIdMultiSelectFilterViewModel : ObservableObject
     }
 
     public event EventHandler? Committed;
+
+    /// <summary>Same options and selection as another filter.</summary>
+    public void CopyFrom(NamedIdMultiSelectFilterViewModel source, bool withSelection)
+    {
+        Options.Clear();
+        foreach (var o in source.Options)
+            Options.Add(new NamedIdFilterOption(o.Id, o.Name, withSelection && o.IsSelected, RefreshSummary));
+        RefreshSummary();
+        _committedKey = SelectedIds is null ? string.Empty : string.Join(",", SelectedIds.OrderBy(id => id));
+    }
 
     public void SetOptions(IEnumerable<(Guid Id, string Name)> items)
     {
@@ -130,5 +143,7 @@ public sealed partial class NamedIdMultiSelectFilterViewModel : ObservableObject
         };
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(HasOptions));
+        OnPropertyChanged(nameof(HasNoOptions));
+        OnPropertyChanged(nameof(ListHeight));
     }
 }

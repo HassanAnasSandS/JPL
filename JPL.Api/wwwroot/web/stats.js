@@ -93,6 +93,51 @@ function readEventFilters(d, f) {
 function clearEventFilters(f) { Object.assign(f, { from: '', to: '', venueId: '', formatIds: [], tournamentIds: [], seriesIds: [], matchIds: [], role: '', captainId: '', capSide: 'own', fromDebut: false }); }
 function wireFilterSearch(d) { $$('[data-fq]', d).forEach(i => i.oninput = () => { const t = i.value.toLowerCase(); $$('label', i.parentElement).forEach(l => l.style.display = l.textContent.toLowerCase().includes(t) ? '' : 'none'); }); }
 
+/* the sheet opens at once and fills when the lists arrive; a second tap cannot open a second one */
+function openFilters(title, f, opts, redraw) {
+  if ($('.drawer')) return;
+  let ready = false;
+  const d = drawer(title, '<div class="spin"></div>', d => { if (ready) { readEventFilters(d, f); redraw(); } }, () => { clearEventFilters(f); redraw(); });
+  const ap = $('[data-apply]', d); ap.disabled = true;
+  eventFilterHtml(f, opts).then(h => { $('.pb', d).innerHTML = h; ready = true; ap.disabled = false; wireFilterSearch(d); })
+    .catch(e => { if (e.name === 'AbortError') d.remove(); else $('.pb', d).innerHTML = `<div class="err">${esc(e.message)}</div>`; });
+}
+
+/* head to head filters: dates in the open, the rest behind "More filters" */
+const newFilters = () => ({ from: '', to: '', venueId: '', formatIds: [], tournamentIds: [], seriesIds: [], matchIds: [], role: '', captainId: '', capSide: 'own', fromDebut: false });
+const h2hParams = f => ({ ...dateParams(f), ...eventParams(f), venueId: f.venueId });
+function h2hBar(host, f, reload) {
+  const day = n => { const d = new Date(); d.setDate(d.getDate() - n); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+  const quick = { all: ['All dates', '', ''], d30: ['Last 30 days', day(29), day(0)], d90: ['Last 90 days', day(89), day(0)], yr: ['This year', new Date().getFullYear() + '-01-01', day(0)] };
+  const draw = () => {
+    const other = activeFilterCount(f) - (f.from ? 1 : 0) - (f.to ? 1 : 0);
+    host.innerHTML = `<div class="h2hf"><div class="chips">${Object.entries(quick).map(([k, [t, a, b]]) => `<button class="chip ${f.from === a && f.to === b ? 'on' : ''}" data-r="${k}">${t}</button>`).join('')}</div>
+      <div class="row"><label class="hint" for="h2hfrom">From</label><input type="date" class="sel" id="h2hfrom" value="${f.from}"><label class="hint" for="h2hto">to</label><input type="date" class="sel" id="h2hto" value="${f.to}">
+      <button class="btn" data-more>${icon('filter', 16)} More filters${other ? ` <span class="pill gold">${other}</span>` : ''}</button>${activeFilterCount(f) ? '<button class="btn" data-clr>Clear</button>' : ''}</div></div>`;
+    $$('[data-r]', host).forEach(b => b.onclick = () => { [, f.from, f.to] = quick[b.dataset.r]; apply(); });
+    $('#h2hfrom', host).onchange = e => { f.from = e.target.value; apply(); };
+    $('#h2hto', host).onchange = e => { f.to = e.target.value; apply(); };
+    $('[data-more]', host).onclick = () => openFilters('Head to head filters', f, { venue: true }, apply);
+    if ($('[data-clr]', host)) $('[data-clr]', host).onclick = () => { clearEventFilters(f); apply(); };
+  };
+  const apply = () => { draw(); reload(); };
+  draw();
+}
+
+/* Statistics › Batting: one player's record at every batting position, under the filters of the table */
+async function positionsModal(id, name, params, filtered) {
+  const m = modal(`${name} · Batting positions`, '<div class="spin"></div>', filtered ? 'Under the filters selected on Statistics' : 'All completed matches');
+  const mb = $('.mb', m);
+  try {
+    const rows = await get(`stats/batting-positions/${id}`, params);
+    const has = r => r.innings > 0 || r.outs > 0, c = (t, f) => ({ t, f: r => has(r) ? f(r) : '–' });
+    mb.innerHTML = `<div class="tw">${table([{ t: 'No.', f: r => `<b>${r.position}</b>` }, c('Inns', r => r.innings), c('Runs', r => `<b>${r.runs}</b>`), c('Balls', r => r.balls),
+      c('HS', r => r.highestScore + (r.highestScoreNotOut ? '*' : '')), c('Avg', r => n1(r.outs ? r.runs / r.outs : r.runs, 2)), c('SR', r => r.balls ? n1(r.runs * 100 / r.balls) : '–'),
+      c('4s', r => r.fours), c('6s', r => r.sixes), c('50s', r => r.fifties), c('100s', r => r.hundreds), c('NO', r => r.notOuts), c('Ducks', r => r.ducks)], rows, { rowAttr: r => has(r) ? '' : 'class="none"' })}</div>
+      <div class="hint mt">Position = order in which batters came to the crease (openers are 1 and 2).</div>`;
+  } catch (e) { if (e.name === 'AbortError') m.remove(); else mb.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+}
+
 /* ───────────── Statistics ───────────── */
 route('stats', async view => {
   if (SF.lid !== C.lid) { Object.assign(SF, { lid: C.lid, sort: null, q: '' }); clearEventFilters(SF); }
@@ -112,10 +157,7 @@ route('stats', async view => {
     $$('[data-src]', view).forEach(b => b.onclick = () => { SF.source = b.dataset.src; SF.sort = null; draw(); });
     onChips(view, v => { SF.cat = +v; SF.sort = null; draw(); }, 'cat');
     $('#view input[type=search]').oninput = debounce(e => { SF.q = e.target.value.trim(); list(); });
-    $('#fbtn') && ($('#fbtn').onclick = async () => {
-      const d = drawer('Filters', await eventFilterHtml(SF, { venue: SF.source !== 'nets', role: !cat.team && !cat.ps && SF.source !== 'nets', debut: cat.id === 8 }), d => { readEventFilters(d, SF); draw(); }, () => { clearEventFilters(SF); draw(); });
-      wireFilterSearch(d);
-    });
+    $('#fbtn') && ($('#fbtn').onclick = () => openFilters('Filters', SF, { venue: SF.source !== 'nets', role: !cat.team && !cat.ps && SF.source !== 'nets', debut: cat.id === 8 }, draw));
     $('#cbtn') && ($('#cbtn').onclick = () => {
       const all = catCols(cat, SF.source), key = SF.source + ':' + cat.id, h = hiddenCols(), hid = h[key] || [];
       const m = modal('Columns', `<div class="checks">${all.map(([k, t]) => `<label><input type="checkbox" value="${k}" ${hid.includes(k) ? '' : 'checked'}>${esc(t)} <span class="hint">${esc(k.replace(/([a-z])([A-Z])/g, '$1 $2'))}</span></label>`).join('')}</div><div class="row mt2" style="justify-content:flex-end"><button class="btn" data-all>Show all</button><button class="btn pri" data-ok>Done</button></div>`, cat.t);
@@ -134,10 +176,12 @@ route('stats', async view => {
       const hid = hiddenCols()[SF.source + ':' + cat.id] || [];
       const cols = catCols(cat, SF.source).filter(c => !hid.includes(c[0]));
       const sort = SF.sort || cat.sort;
+      const posBtn = cat.id === 3 && SF.source !== 'nets';
+      const roleParams = () => ({ asCaptain: SF.role === 'captain', asPlayer: SF.role === 'player', captainPlayerId: SF.captainId, captainOpponentSide: SF.captainId && SF.capSide === 'opp' });
       const V = cat.team ? TEAMVAL : cat.ps ? PSVAL : VAL;
       const first = cat.team ? { t: 'Team', l: 1, cls: 'nm', f: r => `<div class="row" style="gap:10px">${tlogo(r.teamId, r.teamName).replace('class="tlogo', 'style="width:32px;height:32px;font-size:12px" class="tlogo')}<a href="#/l/${C.lid}/teams/${r.teamId}">${esc(r.teamName)}</a></div>`, sort: 'TeamName' }
         : cat.ps ? { t: 'Partnership', l: 1, cls: 'nm', f: r => `<a href="#/l/${C.lid}/players/${r.playerId}">${esc(r.playerName)}</a> <span class="hint">&amp;</span> <a href="#/l/${C.lid}/players/${r.partnerId}">${esc(r.partnerName)}</a>`, sort: 'PartnershipName' }
-          : { t: 'Player', l: 1, cls: 'nm', f: r => `<div class="row" style="gap:10px">${av(r.playerId, r.playerName, 'sm')}<a href="#/l/${C.lid}/players/${r.playerId}">${esc(r.playerName)}</a></div>`, sort: 'PlayerName' };
+          : { t: 'Player', l: 1, cls: 'nm', f: r => `<div class="row" style="gap:10px">${av(r.playerId, r.playerName, 'sm')}<a href="#/l/${C.lid}/players/${r.playerId}">${esc(r.playerName)}</a>${posBtn ? `<button class="posb" data-pos="${r.playerId}" title="Record at each batting position" aria-label="Batting positions of ${esc(r.playerName)}">1–11</button>` : ''}</div>`, sort: 'PlayerName' };
       const tcols = [{ t: '#', cls: 'rk', f: (r, i) => r._i }, first, ...cols.map(([k, t]) => ({ t, sort: k, cls: k === sort ? 'hl' : '', f: r => { const v = V[k] ? V[k](r) : r[camel(k)]; return v == null ? '0' : typeof v === 'number' ? n0(v) : v; } }))];
       const tableHead = table(tcols, [], { sortKey: sort, asc: SF.asc, stickyFirst: false });
       let idx = 0;
@@ -148,12 +192,15 @@ route('stats', async view => {
           const base = { skip, take: 25, q: SF.q, ...dateParams(SF), ...eventParams(SF), venueId: SF.venueId };
           if (cat.team) return get('stats/teams/page', { ...base, sort, dir: SF.asc ? 'asc' : 'desc' });
           if (cat.ps) return get('stats/partnerships/page', { ...base, sort, ascending: SF.asc });
-          return get('stats/leaderboard/page', { ...base, sort, dir: SF.asc ? 'asc' : 'desc', source: SF.source === 'nets' ? 'nets' : '', attendanceFromDebut: SF.fromDebut, asCaptain: SF.role === 'captain', asPlayer: SF.role === 'player', captainPlayerId: SF.captainId, captainOpponentSide: SF.captainId && SF.capSide === 'opp' });
+          return get('stats/leaderboard/page', { ...base, sort, dir: SF.asc ? 'asc' : 'desc', source: SF.source === 'nets' ? 'nets' : '', attendanceFromDebut: SF.fromDebut, ...roleParams() });
         },
         wrap: h => `<div class="tw">${tableHead.replace('<tbody data-list></tbody>', `<tbody data-list>${h}</tbody>`)}</div>`,
         draw: it => it.map(r => { r._i = ++idx; return `<tr>${tcols.map((c, i) => `<td class="${c.cls || ''} ${c.l ? 'l' : ''} ${i === 1 ? 'stk' : ''}">${c.f(r)}</td>`).join('')}</tr>`; }).join('')
       });
-      host.onclick = e => { const th = e.target.closest('th[data-sort]'); if (!th) return; const k = th.dataset.sort; SF.asc = k === sort ? !SF.asc : (k === 'PlayerName' || k === 'TeamName' || k === 'PartnershipName'); SF.sort = k; list(); };
+      host.onclick = e => {
+        const pb = e.target.closest('[data-pos]');
+        if (pb) { positionsModal(pb.dataset.pos, pb.parentElement.querySelector('a').textContent, { ...h2hParams(SF), ...roleParams() }, activeFilterCount(SF) > 0); return; }
+        const th = e.target.closest('th[data-sort]'); if (!th) return; const k = th.dataset.sort; SF.asc = k === sort ? !SF.asc : (k === 'PlayerName' || k === 'TeamName' || k === 'PartnershipName'); SF.sort = k; list(); };
       return p;
     };
     list();
@@ -173,18 +220,20 @@ route('rankings', async view => {
       ${chips(RCATS, RF.cat, 'data-rc')}<div id="pod"></div><div id="rlist" class="mt"></div>`;
     onChips(view, v => { RF.cat = v; draw(); }, 'rc');
     $('#view input[type=search]').oninput = debounce(e => { RF.q = e.target.value.trim(); list(); });
-    $('#fbtn').onclick = async () => { const d = drawer('Ranking filters', await eventFilterHtml(RF, {}), d => { readEventFilters(d, RF); draw(); }, () => { clearEventFilters(RF); draw(); }); wireFilterSearch(d); };
+    $('#fbtn').onclick = () => openFilters('Ranking filters', RF, {}, draw);
     const isTeam = RF.cat === 'team';
     const link = r => isTeam ? '#' : `#/l/${C.lid}/players/${r.playerId}`;
     const pic = (r, cls) => isTeam ? `<div class="av ini ${cls}">${esc(initials(r.playerName.split(' · ')[0]))}</div>` : av(r.playerId, r.playerName, cls);
     const row = r => `<a class="rk ${r.rank <= 3 ? 'top' + r.rank : ''}" href="${link(r)}"><span class="n">${r.rank}</span>${pic(r, '')}<div class="grow" style="min-width:0"><div class="t ellip">${esc(r.playerName)}</div><div class="s ellip">${esc(r.detail || '')}</div></div><div class="pv"><b>${esc(r.primaryValue)}</b><span>${esc(r.primaryLabel)}</span></div>${r.secondaryLabel ? `<div class="pv hide-sm"><b>${esc(r.secondaryValue)}</b><span>${esc(r.secondaryLabel)}</span></div>` : ''}</a>`;
+    let turn = 0;
     const list = () => {
+      const my = ++turn;   // an older search must not draw its podium over the newer one
       $('#pod').innerHTML = '';
       pager($('#rlist'), {
         countEl: $('#rcount'), empty: ['No rankings yet', 'Rankings appear after matches are played.'],
         loader: async skip => {
           const r = await get('stats/rankings/page', { skip, take: 20, q: RF.q, category: RF.cat, ...dateParams(RF), ...eventParams(RF) });
-          if (skip === 0 && !RF.q && r.items.length >= 3) {
+          if (my === turn && $('#pod') && skip === 0 && !RF.q && r.items.length >= 3) {
             const t = r.items.slice(0, 3), order = [t[1], t[0], t[2]];
             $('#pod').innerHTML = `<div class="podium">${order.map(x => `<a class="pod p${x.rank}" href="${link(x)}">${pic(x, 'lg')}<span class="medal">${['🥇', '🥈', '🥉'][x.rank - 1]}</span><b class="ellip">${esc(x.playerName)}</b><span class="v">${esc(x.primaryValue)} <small>${esc(x.primaryLabel)}</small></span></a>`).join('')}</div>`;
           }
@@ -212,7 +261,7 @@ route('halloffame', async view => {
       <div class="cta mt2" style="margin-bottom:14px"><div style="font-size:40px">${c[2]}</div><div class="grow"><b class="h2">${esc(c[1])}</b><div class="muted">Most trophies in ${esc(C.league?.name || 'this league')}</div></div></div><div id="hlist"></div>`;
     onChips(view, v => { HF.cat = v; draw(); }, 'hc');
     $('#view input[type=search]').oninput = debounce(e => { HF.q = e.target.value.trim(); list(); });
-    $('#fbtn').onclick = async () => { const d = drawer('Hall of Fame filters', await eventFilterHtml(HF, { dates: false }), d => { readEventFilters(d, HF); draw(); }, () => { clearEventFilters(HF); draw(); }); wireFilterSearch(d); };
+    $('#fbtn').onclick = () => openFilters('Hall of Fame filters', HF, { dates: false }, draw);
     const list = () => pager($('#hlist'), {
       countEl: $('#hcount'), empty: ['No trophies yet', 'Awards appear once matches and events are completed.'],
       loader: skip => get('hall-of-fame/page', { skip, take: 20, q: HF.q, category: HF.cat, ...eventParams(HF) }),

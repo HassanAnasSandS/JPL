@@ -225,13 +225,15 @@ function onChips(root, f, attr = 'k') {
 /* Paged list with "Load more": loader(skip) → {items,totalCount}; draw(items) → html */
 function pager(host, { loader, draw, empty = ['Nothing here yet', ''], wrap = x => x, countEl }) {
   let skip = 0, total = 0, gen = 0, busy = false;
+  const me = host._pager = {};   // a newer pager on the same list (search, sort, filter) replaces this one
+  const live = my => my === gen && host._pager === me;
   if (!host.children.length) host.innerHTML = skelCards(6);
   const more = async (reset) => {
     if (busy && !reset) return; busy = true; const my = reset ? ++gen : gen;
     if (reset) { skip = 0; host.innerHTML = skelCards(6); }
     try {
       const page = await loader(skip);
-      if (my !== gen) return;
+      if (!live(my)) return;
       total = page.totalCount ?? page.items.length;
       const html = draw(page.items, skip);
       if (skip === 0) host.innerHTML = page.items.length ? wrap(html) + '<button class="more hidden">Load more</button>' : emptyBox(...(typeof empty === 'function' ? empty() : empty));
@@ -239,8 +241,8 @@ function pager(host, { loader, draw, empty = ['Nothing here yet', ''], wrap = x 
       skip += page.items.length;
       const b = host.querySelector('.more'); if (b) { b.classList.toggle('hidden', skip >= total); b.onclick = () => more(false); }
       if (countEl) countEl.textContent = total ? `${skip} of ${n0(total)}` : '';
-    } catch (e) { if (e.name !== 'AbortError') host.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
-    finally { busy = false; }
+    } catch (e) { if (live(my) && e.name !== 'AbortError') host.innerHTML = `<div class="err">${esc(e.message)}</div>`; }
+    finally { if (my === gen) busy = false; }
   };
   more(true);
   return { reload: () => more(true) };

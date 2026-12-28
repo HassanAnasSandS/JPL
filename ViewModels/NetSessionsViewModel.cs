@@ -10,7 +10,7 @@ public partial class NetSessionsViewModel : ObservableObject
     private readonly INetSessionService _sessions;
     private readonly IAuthService _auth;
     private readonly ISyncService _sync;
-    private int _loadBusy;
+    private readonly ListLoadGate _loads = new();
     private int _filterGen;
     private int _suppressFilter;
     private int _pinnedCount;
@@ -78,12 +78,14 @@ public partial class NetSessionsViewModel : ObservableObject
         _ = ReloadAsync();
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public Task LoadAsync() => ReloadAsync();
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ReloadAsync()
     {
+        _filterGen++; // a search still waiting to start is covered by this reload
+        _loads.Restart();
         HasMore = true;
         _pinnedCount = 0;
         Items.Clear();
@@ -100,10 +102,10 @@ public partial class NetSessionsViewModel : ObservableObject
         await ReloadAsync().ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task LoadMoreAsync()
     {
-        if (!HasMore || Interlocked.Exchange(ref _loadBusy, 1) == 1)
+        if (!HasMore || !_loads.TryBegin(out var load))
             return;
 
         try
@@ -117,7 +119,10 @@ public partial class NetSessionsViewModel : ObservableObject
 
             if (Items.Count == 0)
             {
-                _active = await _sessions.GetActiveAsync().ConfigureAwait(true);
+                var active = await _sessions.GetActiveAsync().ConfigureAwait(true);
+                if (!_loads.IsCurrent(load))
+                    return;
+                _active = active;
                 HasActiveSession = _active is not null;
                 AddButtonText = HasActiveSession ? "Continue" : "+ Add";
                 ActiveSessionHint = _active is null
@@ -125,6 +130,8 @@ public partial class NetSessionsViewModel : ObservableObject
                     : $"In progress: {_active.Name}. Saved on this phone until Complete + Sync.";
 
                 var pinned = SessionFilter(await _sessions.GetPinnedListAsync().ConfigureAwait(true));
+                if (!_loads.IsCurrent(load))
+                    return;
                 ListPaging.Append(Items, pinned, s => s.Id);
                 _pinnedCount = Items.Count;
             }
@@ -132,6 +139,8 @@ public partial class NetSessionsViewModel : ObservableObject
             var skip = Math.Max(0, Items.Count - _pinnedCount);
             var date = FilterByDate ? FilterDate.ToString("yyyy-MM-dd") : null;
             var page = await _sessions.GetCompletedPageAsync(skip, NameFilter, date).ConfigureAwait(true);
+            if (!_loads.IsCurrent(load))
+                return;
             ListPaging.Append(Items, page.Items, s => s.Id);
             TotalCount = _pinnedCount + page.TotalCount;
             HasMore = page.HasMore;
@@ -139,15 +148,19 @@ public partial class NetSessionsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            if (!_loads.IsCurrent(load))
+                return;
             ErrorMessage = ex.Message;
             if (Items.Count == 0)
                 TotalCount = 0;
         }
         finally
         {
-            IsBusy = false;
-            IsLoadingMore = false;
-            Interlocked.Exchange(ref _loadBusy, 0);
+            if (_loads.End(load))
+            {
+                IsBusy = false;
+                IsLoadingMore = false;
+            }
         }
     }
 

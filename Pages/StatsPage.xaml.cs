@@ -29,6 +29,13 @@ public partial class StatsPage : ContentPage
 
     protected override bool OnBackButtonPressed()
     {
+        if (Controls.FilterDrawer.TryCloseCurrent())
+            return true;
+        if (_vm.ShowBattingPositions)
+        {
+            _vm.CloseBattingPositionsCommand.Execute(null);
+            return true;
+        }
         if (_vm.ShowPartnershipModal)
         {
             _vm.ClosePartnershipDetailsCommand.Execute(null);

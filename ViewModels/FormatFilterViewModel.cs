@@ -31,6 +31,7 @@ public sealed partial class FormatFilterViewModel : ObservableObject
     private readonly IFormatService _formats;
     private string _committedKey = string.Empty;
     private string _optionsKey = string.Empty;
+    private string _optionsNames = string.Empty;
 
     public ObservableCollection<FormatFilterOption> Options { get; } = new();
 
@@ -40,6 +41,8 @@ public sealed partial class FormatFilterViewModel : ObservableObject
     public bool HasSelection => Options.Any(o => o.IsSelected);
     public bool HasOptions => Options.Count > 0;
     public bool HasNoOptions => Options.Count == 0;
+    /// <summary>Dropdown list height: grows with the options up to five rows, then scrolls.</summary>
+    public double ListHeight => Math.Min(Options.Count, 5) * 44;
 
     /// <summary>Null means all formats (nothing checked).</summary>
     public IReadOnlyList<Guid>? SelectedIds
@@ -62,6 +65,9 @@ public sealed partial class FormatFilterViewModel : ObservableObject
         {
             var list = await _formats.GetAllAsync().ConfigureAwait(true);
             var nextKey = string.Join(",", list.Select(f => f.Id).OrderBy(id => id));
+            var nextNames = string.Join("\n", list.Select(f => f.Id + f.Name));
+            if (string.Equals(nextNames, _optionsNames, StringComparison.Ordinal))
+                return; // unchanged: rebuilding the rows only costs time and flickers an open dropdown
             // League switch → format catalog IDs change; drop stale selections from the prior league.
             var keep = string.Equals(nextKey, _optionsKey, StringComparison.Ordinal)
                 ? Options.Where(o => o.IsSelected).Select(o => o.Id).ToHashSet()
@@ -77,6 +83,7 @@ public sealed partial class FormatFilterViewModel : ObservableObject
             }
 
             _optionsKey = nextKey;
+            _optionsNames = nextNames;
             if (keep.Count == 0)
                 _committedKey = string.Empty;
             RefreshSummary();
@@ -85,6 +92,18 @@ public sealed partial class FormatFilterViewModel : ObservableObject
         {
             /* format list is optional — pages still load unfiltered */
         }
+    }
+
+    /// <summary>Same options as another page's filter, with its selection when asked. No request.</summary>
+    public void CopyFrom(FormatFilterViewModel source, bool withSelection)
+    {
+        Options.Clear();
+        foreach (var o in source.Options)
+            Options.Add(new FormatFilterOption(o.Id, o.Name, withSelection && o.IsSelected, RefreshSummary));
+        _optionsKey = source._optionsKey;
+        _optionsNames = source._optionsNames;
+        RefreshSummary();
+        _committedKey = SelectionKey;
     }
 
     public void ClearSelection()
@@ -107,18 +126,33 @@ public sealed partial class FormatFilterViewModel : ObservableObject
     [RelayCommand]
     private void CloseDropdown() => CloseAndCommit();
 
+    private string SelectionKey => SelectedIds is { } ids ? string.Join(",", ids.OrderBy(id => id)) : string.Empty;
+
     private void CloseAndCommit()
     {
         IsDropdownOpen = false;
-        var key = SelectedIds is null ? string.Empty : string.Join(",", SelectedIds.OrderBy(id => id));
+        if (FilterSheet.IsOpen)
+            FilterSheet.Defer(this, Settle);
+        else
+            Settle(raise: true);
+    }
+
+    private void Settle(bool raise)
+    {
+        IsDropdownOpen = false;
+        var key = SelectionKey;
         if (string.Equals(key, _committedKey, StringComparison.Ordinal))
             return;
         _committedKey = key;
-        Committed?.Invoke(this, EventArgs.Empty);
+        if (raise)
+            Committed?.Invoke(this, EventArgs.Empty);
     }
 
     private void RefreshSummary()
     {
+        // Ticks count even when the sheet is closed without pressing Done first.
+        if (FilterSheet.IsOpen)
+            FilterSheet.Defer(this, Settle);
         var selected = Options.Where(o => o.IsSelected).ToList();
         SummaryText = selected.Count switch
         {
@@ -130,5 +164,6 @@ public sealed partial class FormatFilterViewModel : ObservableObject
         OnPropertyChanged(nameof(HasSelection));
         OnPropertyChanged(nameof(HasOptions));
         OnPropertyChanged(nameof(HasNoOptions));
+        OnPropertyChanged(nameof(ListHeight));
     }
 }

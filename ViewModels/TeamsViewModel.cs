@@ -10,7 +10,7 @@ public partial class TeamsViewModel : ObservableObject
     private readonly ITeamService _teams;
     private readonly ITeamImageService _images;
     private readonly IAuthService _auth;
-    private int _loadBusy;
+    private readonly ListLoadGate _loads = new();
     private int _filterGen;
     private int _suppressFilter;
 
@@ -87,12 +87,14 @@ public partial class TeamsViewModel : ObservableObject
     partial void OnActiveCountChanged(int value) => OnPropertyChanged(nameof(ActiveFilterLabel));
     partial void OnInactiveCountChanged(int value) => OnPropertyChanged(nameof(InactiveFilterLabel));
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public Task LoadAsync() => ReloadAsync();
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ReloadAsync()
     {
+        _filterGen++; // a search still waiting to start is covered by this reload
+        _loads.Restart();
         HasMore = true;
         Items.Clear();
         OnPropertyChanged(nameof(CountLabel));
@@ -108,10 +110,10 @@ public partial class TeamsViewModel : ObservableObject
         await ReloadAsync().ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task LoadMoreAsync()
     {
-        if (!HasMore || Interlocked.Exchange(ref _loadBusy, 1) == 1)
+        if (!HasMore || !_loads.TryBegin(out var load))
             return;
 
         try
@@ -126,6 +128,8 @@ public partial class TeamsViewModel : ObservableObject
 
             var page = await _teams.GetPageAsync(Items.Count, NameFilter, CaptainFilter, StatusFilter)
                 .ConfigureAwait(true);
+            if (!_loads.IsCurrent(load))
+                return;
             TotalCount = page.TotalCount;
             ActiveCount = page.ActiveCount ?? ActiveCount;
             InactiveCount = page.InactiveCount ?? InactiveCount;
@@ -140,6 +144,9 @@ public partial class TeamsViewModel : ObservableObject
                 // List still works if logos fail.
             }
 
+            if (!_loads.IsCurrent(load))
+                return;
+
             ListPaging.Append(Items, page.Items.Select(t => t with
             {
                 Photo = photos.GetValueOrDefault(t.Id),
@@ -150,6 +157,8 @@ public partial class TeamsViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            if (!_loads.IsCurrent(load))
+                return;
             ErrorMessage = NetworkUi.UserMessage(ex);
             if (Items.Count == 0)
             {
@@ -160,9 +169,11 @@ public partial class TeamsViewModel : ObservableObject
         }
         finally
         {
-            IsBusy = false;
-            IsLoadingMore = false;
-            Interlocked.Exchange(ref _loadBusy, 0);
+            if (_loads.End(load))
+            {
+                IsBusy = false;
+                IsLoadingMore = false;
+            }
         }
     }
 

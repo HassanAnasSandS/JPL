@@ -353,34 +353,44 @@ public sealed partial class StatsService
 
     // ── Head to head / confrontations / partnerships ───────────────────────────────────
 
-    private async Task<IReadOnlyList<ConfrontationStat>> LocalBattingVsBowlersAsync(Guid playerId, string? source, CancellationToken ct)
+    private async Task<IReadOnlyList<ConfrontationStat>> LocalBattingVsBowlersAsync(Guid playerId, string? source, HeadToHeadFilter? filter, CancellationToken ct)
     {
         source = Source(source);
-        return FromServer<List<ConfrontationStat>>(await LocalQueryAsync("vs-bowlers", new { playerId, source },
-            (db, token) => Srv.StatsEndpoints.BattingVsBowlersAsync(db, playerId, source, token), ct).ConfigureAwait(false));
+        return FromServer<List<ConfrontationStat>>(await LocalQueryAsync("vs-bowlers", new { playerId, source, filter },
+            (db, token) => Srv.StatsEndpoints.BattingVsBowlersAsync(db, playerId, source, filter, token), ct).ConfigureAwait(false));
     }
 
-    private async Task<IReadOnlyList<ConfrontationStat>> LocalBowlingVsBattersAsync(Guid playerId, string? source, CancellationToken ct)
+    private async Task<IReadOnlyList<ConfrontationStat>> LocalBowlingVsBattersAsync(Guid playerId, string? source, HeadToHeadFilter? filter, CancellationToken ct)
     {
         source = Source(source);
-        return FromServer<List<ConfrontationStat>>(await LocalQueryAsync("vs-batters", new { playerId, source },
-            (db, token) => Srv.StatsEndpoints.BowlingVsBattersAsync(db, playerId, source, token), ct).ConfigureAwait(false));
+        return FromServer<List<ConfrontationStat>>(await LocalQueryAsync("vs-batters", new { playerId, source, filter },
+            (db, token) => Srv.StatsEndpoints.BowlingVsBattersAsync(db, playerId, source, filter, token), ct).ConfigureAwait(false));
     }
 
-    private async Task<IReadOnlyList<FieldingVsStat>> LocalFieldingVsAsync(Guid playerId, string? source, CancellationToken ct)
+    private async Task<IReadOnlyList<FieldingVsStat>> LocalFieldingVsAsync(Guid playerId, string? source, HeadToHeadFilter? filter, CancellationToken ct)
     {
         source = Source(source);
-        return FromServer<List<FieldingVsStat>>(await LocalQueryAsync("vs-fielding", new { playerId, source },
-            (db, token) => Srv.StatsEndpoints.FieldingVsAsync(db, playerId, source, token), ct).ConfigureAwait(false));
+        return FromServer<List<FieldingVsStat>>(await LocalQueryAsync("vs-fielding", new { playerId, source, filter },
+            (db, token) => Srv.StatsEndpoints.FieldingVsAsync(db, playerId, source, filter, token), ct).ConfigureAwait(false));
     }
 
-    private async Task<IReadOnlyList<CaptainVsStat>> LocalCaptainVsAsync(Guid playerId, CancellationToken ct)
-        => FromServer<List<CaptainVsStat>>(await LocalQueryAsync("vs-captains", new { playerId },
-            (db, token) => Srv.StatsEndpoints.CaptainVsAsync(db, playerId, token), ct).ConfigureAwait(false));
+    private async Task<IReadOnlyList<CaptainVsStat>> LocalCaptainVsAsync(Guid playerId, HeadToHeadFilter? filter, CancellationToken ct)
+        => FromServer<List<CaptainVsStat>>(await LocalQueryAsync("vs-captains", new { playerId, filter },
+            (db, token) => Srv.StatsEndpoints.CaptainVsAsync(db, playerId, filter, token), ct).ConfigureAwait(false));
 
-    private async Task<IReadOnlyList<PartnershipStat>> LocalPartnershipsAsync(Guid playerId, CancellationToken ct)
-        => FromServer<List<PartnershipStat>>(await LocalQueryAsync("partnerships-player", new { playerId },
-            (db, token) => Srv.StatsEndpoints.PartnershipsAsync(db, playerId, token), ct).ConfigureAwait(false));
+    private async Task<IReadOnlyList<PartnershipStat>> LocalPartnershipsAsync(Guid playerId, HeadToHeadFilter? filter, CancellationToken ct)
+        => FromServer<List<PartnershipStat>>(await LocalQueryAsync("partnerships-player", new { playerId, filter },
+            (db, token) => Srv.StatsEndpoints.PartnershipsAsync(db, playerId, filter, token), ct).ConfigureAwait(false));
+
+    private async Task<IReadOnlyList<BattingPositionStat>> LocalBattingPositionsAsync(
+        Guid playerId, HeadToHeadFilter filter, bool asCaptain, Guid? captainPlayerId,
+        bool captainOpponentSide, bool asPlayer, CancellationToken ct)
+        => FromServer<List<BattingPositionStat>>(await LocalQueryAsync("batting-positions",
+            new { playerId, filter, asCaptain, captainPlayerId, captainOpponentSide, asPlayer },
+            (db, token) => Srv.StatsEndpoints.BattingPositionsAsync(db, playerId, filter.FromUtc,
+                filter.ToExclusiveUtc, filter.VenueId, filter.FormatIds, filter.TournamentIds, filter.SeriesIds,
+                filter.MatchIds, asCaptain, captainPlayerId, captainOpponentSide, asPlayer, token), ct)
+            .ConfigureAwait(false));
 
     private async Task<IReadOnlyList<PartnershipMatchStat>> LocalPartnershipMatchesAsync(
         Guid playerId, Guid partnerId, DateTime? fromUtc, DateTime? toExclusiveUtc, Guid? venueId,

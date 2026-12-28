@@ -10,7 +10,7 @@ public partial class MatchesViewModel : ObservableObject
     private readonly IMatchService _matches;
     private readonly IAuthService _auth;
     private readonly ISyncService _sync;
-    private int _loadBusy;
+    private readonly ListLoadGate _loads = new();
     private int _filterGen;
     private int _suppressFilter;
     private int _pinnedCount;
@@ -77,12 +77,14 @@ public partial class MatchesViewModel : ObservableObject
 
     partial void OnTotalCountChanged(int value) => OnPropertyChanged(nameof(CountLabel));
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     public Task LoadAsync() => ReloadAsync();
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task ReloadAsync()
     {
+        _filterGen++; // a search still waiting to start is covered by this reload
+        _loads.Restart();
         HasMore = true;
         _pinnedCount = 0;
         Items.Clear();
@@ -99,10 +101,10 @@ public partial class MatchesViewModel : ObservableObject
         await ReloadAsync().ConfigureAwait(true);
     }
 
-    [RelayCommand]
+    [RelayCommand(AllowConcurrentExecutions = true)]
     private async Task LoadMoreAsync()
     {
-        if (!HasMore || Interlocked.Exchange(ref _loadBusy, 1) == 1)
+        if (!HasMore || !_loads.TryBegin(out var load))
             return;
 
         try
@@ -117,7 +119,10 @@ public partial class MatchesViewModel : ObservableObject
 
             if (Items.Count == 0)
             {
-                _activeMatch = await _matches.GetActiveMatchAsync().ConfigureAwait(true);
+                var active = await _matches.GetActiveMatchAsync().ConfigureAwait(true);
+                if (!_loads.IsCurrent(load))
+                    return;
+                _activeMatch = active;
                 HasActiveMatch = _activeMatch is not null;
                 var owned = _activeMatch?.IsScoringOwner == true;
                 AddButtonText = owned ? "Continue" : "+ Add";
@@ -128,6 +133,8 @@ public partial class MatchesViewModel : ObservableObject
                         : $"LIVE on this device: {_activeMatch.Title}. Another admin started this match — view only. You cannot continue or edit.";
 
                 var pinned = MatchFilter(await _matches.GetPinnedListAsync().ConfigureAwait(true));
+                if (!_loads.IsCurrent(load))
+                    return;
                 ListPaging.Append(Items, pinned.Select(WithFlags), m => m.Id);
                 _pinnedCount = Items.Count;
             }
@@ -136,6 +143,8 @@ public partial class MatchesViewModel : ObservableObject
             var date = FilterByDate ? FilterDate.Date.ToString("yyyy-MM-dd") : null;
             var page = await _matches.GetCompletedPageAsync(skip, TeamFilter, CaptainFilter, date)
                 .ConfigureAwait(true);
+            if (!_loads.IsCurrent(load))
+                return;
             ListPaging.Append(Items, page.Items.Select(WithFlags), m => m.Id);
             TotalCount = _pinnedCount + page.TotalCount;
             HasMore = page.HasMore;
@@ -143,15 +152,19 @@ public partial class MatchesViewModel : ObservableObject
         }
         catch (Exception ex)
         {
+            if (!_loads.IsCurrent(load))
+                return;
             ErrorMessage = ex.Message;
             if (Items.Count == 0)
                 TotalCount = 0;
         }
         finally
         {
-            IsBusy = false;
-            IsLoadingMore = false;
-            Interlocked.Exchange(ref _loadBusy, 0);
+            if (_loads.End(load))
+            {
+                IsBusy = false;
+                IsLoadingMore = false;
+            }
         }
     }
 

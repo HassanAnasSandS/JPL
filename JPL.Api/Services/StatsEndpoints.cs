@@ -319,6 +319,30 @@ public static class StatsEndpoints
             .ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// One player's batting record per batting position, under the leaderboard's own filters.
+    /// Always lists positions 1 to 11 (empty where the player never batted), and more if needed.
+    /// </summary>
+    public static async Task<IReadOnlyList<BattingPositionDto>> BattingPositionsAsync(
+        ApiDbContext db, Guid playerId,
+        DateTime? fromUtc, DateTime? toExclusiveUtc, Guid? venueId,
+        IReadOnlyList<Guid>? formatIds, IReadOnlyList<Guid>? tournamentIds,
+        IReadOnlyList<Guid>? seriesIds, IReadOnlyList<Guid>? matchIds,
+        bool asCaptain = false, Guid? captainPlayerId = null,
+        bool captainOpponentSide = false, bool asPlayer = false, CancellationToken ct = default)
+    {
+        EnsureRange(fromUtc, toExclusiveUtc, RangeInclusiveMessage);
+        var rows = new List<BattingPositionDto>();
+        await StatsCalculator.BuildLeaderboardAsync(
+                db, fromUtc, toExclusiveUtc, venueId, formatIds, tournamentIds, seriesIds, matchIds,
+                false, asCaptain, captainPlayerId, captainOpponentSide, asPlayer, ct, playerId, rows)
+            .ConfigureAwait(false);
+        for (var position = 1; position <= 11; position++)
+            if (rows.All(r => r.Position != position))
+                rows.Add(new BattingPositionDto { Position = position });
+        return rows.OrderBy(r => r.Position).ToList();
+    }
+
     public static async Task<PagedResult<PlayerCareerDto>> LeaderboardPageAsync(
         ApiDbContext db, int skip, int take, string? q, string? sort, string? dir,
         DateTime? fromUtc, DateTime? toExclusiveUtc, Guid? venueId, string? source,
@@ -440,30 +464,45 @@ public static class StatsEndpoints
     }
 
     public static Task<IReadOnlyList<ConfrontationDto>> BattingVsBowlersAsync(
-        ApiDbContext db, Guid playerId, string? source, CancellationToken ct = default)
-        => IsNetsSource(source)
-            ? StatsCalculator.BuildNetsConfrontationsAsync(db, playerId, asBatterPerspective: true, ct)
-            : StatsCalculator.BuildConfrontationsAsync(db, playerId, asBatterPerspective: true, ct);
+        ApiDbContext db, Guid playerId, string? source, HeadToHeadFilter? filter, CancellationToken ct = default)
+    {
+        EnsureRange(filter?.FromUtc, filter?.ToExclusiveUtc, RangeInclusiveMessage);
+        return IsNetsSource(source)
+            ? StatsCalculator.BuildNetsConfrontationsAsync(db, playerId, asBatterPerspective: true, ct, filter)
+            : StatsCalculator.BuildConfrontationsAsync(db, playerId, asBatterPerspective: true, ct, filter);
+    }
 
     public static Task<IReadOnlyList<ConfrontationDto>> BowlingVsBattersAsync(
-        ApiDbContext db, Guid playerId, string? source, CancellationToken ct = default)
-        => IsNetsSource(source)
-            ? StatsCalculator.BuildNetsConfrontationsAsync(db, playerId, asBatterPerspective: false, ct)
-            : StatsCalculator.BuildConfrontationsAsync(db, playerId, asBatterPerspective: false, ct);
+        ApiDbContext db, Guid playerId, string? source, HeadToHeadFilter? filter, CancellationToken ct = default)
+    {
+        EnsureRange(filter?.FromUtc, filter?.ToExclusiveUtc, RangeInclusiveMessage);
+        return IsNetsSource(source)
+            ? StatsCalculator.BuildNetsConfrontationsAsync(db, playerId, asBatterPerspective: false, ct, filter)
+            : StatsCalculator.BuildConfrontationsAsync(db, playerId, asBatterPerspective: false, ct, filter);
+    }
 
     public static Task<IReadOnlyList<FieldingVsDto>> FieldingVsAsync(
-        ApiDbContext db, Guid playerId, string? source, CancellationToken ct = default)
-        => IsNetsSource(source)
-            ? StatsCalculator.BuildNetsFieldingVsAsync(db, playerId, ct)
-            : StatsCalculator.BuildFieldingVsAsync(db, playerId, ct);
+        ApiDbContext db, Guid playerId, string? source, HeadToHeadFilter? filter, CancellationToken ct = default)
+    {
+        EnsureRange(filter?.FromUtc, filter?.ToExclusiveUtc, RangeInclusiveMessage);
+        return IsNetsSource(source)
+            ? StatsCalculator.BuildNetsFieldingVsAsync(db, playerId, ct, filter)
+            : StatsCalculator.BuildFieldingVsAsync(db, playerId, ct, filter);
+    }
 
     public static Task<IReadOnlyList<CaptainVsDto>> CaptainVsAsync(
-        ApiDbContext db, Guid playerId, CancellationToken ct = default)
-        => StatsCalculator.BuildCaptainVsAsync(db, playerId, ct);
+        ApiDbContext db, Guid playerId, HeadToHeadFilter? filter, CancellationToken ct = default)
+    {
+        EnsureRange(filter?.FromUtc, filter?.ToExclusiveUtc, RangeInclusiveMessage);
+        return StatsCalculator.BuildCaptainVsAsync(db, playerId, ct, filter);
+    }
 
     public static Task<IReadOnlyList<PartnershipDto>> PartnershipsAsync(
-        ApiDbContext db, Guid playerId, CancellationToken ct = default)
-        => StatsCalculator.BuildPartnershipsAsync(db, playerId, ct);
+        ApiDbContext db, Guid playerId, HeadToHeadFilter? filter, CancellationToken ct = default)
+    {
+        EnsureRange(filter?.FromUtc, filter?.ToExclusiveUtc, RangeInclusiveMessage);
+        return StatsCalculator.BuildPartnershipsAsync(db, playerId, ct, filter);
+    }
 
     public static async Task<IReadOnlyList<PartnershipDto>> AllPartnershipsAsync(
         ApiDbContext db, DateTime? fromUtc, DateTime? toExclusiveUtc, Guid? venueId,

@@ -68,6 +68,45 @@ public sealed class PlayerSeriesHistoryItem : ObservableObject
     }
 }
 
+/// <summary>One player's batting record at one position in the batting order.</summary>
+public sealed class BattingPositionStat
+{
+    public int Position { get; set; }
+    public int Innings { get; set; }
+    public int NotOuts { get; set; }
+    public int Outs { get; set; }
+    public int Runs { get; set; }
+    public int Balls { get; set; }
+    public int Dots { get; set; }
+    public int Fours { get; set; }
+    public int Sixes { get; set; }
+    public int Fifties { get; set; }
+    public int Hundreds { get; set; }
+    public int Ducks { get; set; }
+    public int HighestScore { get; set; }
+    public bool HighestScoreNotOut { get; set; }
+
+    /// <summary>Never batted here: the row stays, with dashes.</summary>
+    public bool IsEmpty => Innings <= 0 && Outs <= 0;
+    public double RowOpacity => IsEmpty ? 0.45 : 1;
+    public bool IsAltRow => Position % 2 == 0;
+    private string Num(int value) => IsEmpty ? "-" : value.ToString();
+    public string InningsText => Num(Innings);
+    public string RunsText => Num(Runs);
+    public string BallsText => Num(Balls);
+    public string NotOutsText => Num(NotOuts);
+    public string FoursText => Num(Fours);
+    public string SixesText => Num(Sixes);
+    public string FiftiesText => Num(Fifties);
+    public string HundredsText => Num(Hundreds);
+    public string DucksText => Num(Ducks);
+    public string HighestText => IsEmpty ? "-" : HighestScore + (HighestScoreNotOut ? "*" : string.Empty);
+    /// <summary>Same rule as the batting table: never out means the average is the runs.</summary>
+    public string AverageText => IsEmpty ? "-"
+        : (Outs == 0 ? Runs : Math.Round((double)Runs / Outs, 2)).ToString("0.##");
+    public string StrikeRateText => Balls == 0 ? "-" : Math.Round(Runs * 100.0 / Balls, 1).ToString("0.#");
+}
+
 /// <summary>Batter vs a specific bowler (or bowler vs batter) career confrontation.</summary>
 public sealed class ConfrontationStat
 {

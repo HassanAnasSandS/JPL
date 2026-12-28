@@ -201,6 +201,40 @@ public sealed class PlayerCareerDto
     public int Rank { get; set; }
 }
 
+/// <summary>
+/// Head to head filters. Bound from the query string by the API, built by the app for its local database.
+/// Nets understand the date range only.
+/// </summary>
+public sealed class HeadToHeadFilter
+{
+    public DateTime? FromUtc { get; set; }
+    public DateTime? ToExclusiveUtc { get; set; }
+    public Guid? VenueId { get; set; }
+    public Guid[]? FormatIds { get; set; }
+    public Guid[]? TournamentIds { get; set; }
+    public Guid[]? SeriesIds { get; set; }
+    public Guid[]? MatchIds { get; set; }
+}
+
+/// <summary>One player's batting record at one position in the batting order (1 = opener).</summary>
+public sealed class BattingPositionDto
+{
+    public int Position { get; set; }
+    public int Innings { get; set; }
+    public int NotOuts { get; set; }
+    public int Outs { get; set; }
+    public int Runs { get; set; }
+    public int Balls { get; set; }
+    public int Dots { get; set; }
+    public int Fours { get; set; }
+    public int Sixes { get; set; }
+    public int Fifties { get; set; }
+    public int Hundreds { get; set; }
+    public int Ducks { get; set; }
+    public int HighestScore { get; set; }
+    public bool HighestScoreNotOut { get; set; }
+}
+
 public sealed class ConfrontationDto
 {
     public Guid BatterId { get; set; }
@@ -674,13 +708,15 @@ public static class StatsCalculator
         IEnumerable<PartnershipDto> pairs, Func<PartnershipDto, TKey> key, bool ascending)
         => ascending ? pairs.OrderBy(key) : pairs.OrderByDescending(key);
 
-    public static async Task<IReadOnlyList<PartnershipDto>> BuildPartnershipsAsync(ApiDbContext db, Guid playerId, CancellationToken ct)
+    public static async Task<IReadOnlyList<PartnershipDto>> BuildPartnershipsAsync(
+        ApiDbContext db, Guid playerId, CancellationToken ct, HeadToHeadFilter? filter = null)
     {
+        var scope = await HeadToHeadMatchIdsAsync(db, filter, ct).ConfigureAwait(false);
         var deliveries = await db.Deliveries.AsNoTracking()
             .Where(d => d.BatterId == playerId || d.NonStrikerId == playerId)
             .OrderBy(d => d.MatchId).ThenBy(d => d.InningsId).ThenBy(d => d.Sequence)
             .ToListAsync(ct).ConfigureAwait(false);
-        var completed = await db.Matches.AsNoTracking().Where(m => m.Status == MatchStatus.Completed && !m.IsDeleted)
+        var completed = scope ?? await db.Matches.AsNoTracking().Where(m => m.Status == MatchStatus.Completed && !m.IsDeleted)
             .Select(m => m.Id).ToHashSetAsync(ct).ConfigureAwait(false);
         deliveries = deliveries.Where(d => completed.Contains(d.MatchId)).ToList();
         var paired = new Dictionary<(Guid Partner, Guid Innings), PartnershipDto>();
@@ -1528,10 +1564,12 @@ public static class StatsCalculator
         Guid? captainPlayerId = null,
         bool captainOpponentSide = false,
         bool asPlayer = false,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? onlyPlayerId = null,
+        List<BattingPositionDto>? battingPositions = null)
     {
         var players = await db.Players.AsNoTracking()
-            .Where(p => !p.IsDeleted)
+            .Where(p => !p.IsDeleted && (onlyPlayerId == null || p.Id == onlyPlayerId))
             .OrderBy(p => p.FullName)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -1914,6 +1952,7 @@ public static class StatsCalculator
             ApplyPartnerRunOuts(summary, playerDeliveries, player.Id);
             ApplyBowling(summary, asBowler);
             ApplyBattingMilestones(summary, asBatter, outs);
+            battingPositions?.AddRange(BattingByPosition(player.Id, asBatter, outs, playerDeliveries));
             ApplyBowlingMilestones(summary, asBowler, playerDeliveries, playerMatches, playerInningsById);
             ApplyFielding(summary, playerDeliveries, player.Id);
             ApplyMatchResults(summary, player.Id, playerMatches, playerInningsByMatch, playerInningsById, asBatter, asBowler, teams);
@@ -2179,17 +2218,69 @@ public static class StatsCalculator
         Version = d.Version
     };
 
+    /// <summary>Completed matches a head to head filter keeps; null when nothing is filtered.</summary>
+    private static async Task<HashSet<Guid>?> HeadToHeadMatchIdsAsync(
+        ApiDbContext db, HeadToHeadFilter? filter, CancellationToken ct)
+    {
+        if (filter is null)
+            return null;
+        var formatIds = NormalizeIds(filter.FormatIds);
+        var venueId = filter.VenueId is Guid v && v != Guid.Empty ? v : (Guid?)null;
+        if (filter.FromUtc is null && filter.ToExclusiveUtc is null && venueId is null && formatIds is null
+            && !HasEventScope(filter.TournamentIds, filter.SeriesIds, filter.MatchIds))
+            return null;
+
+        var query = db.Matches.AsNoTracking().Where(m => m.Status == MatchStatus.Completed && !m.IsDeleted);
+        if (filter.FromUtc is DateTime from)
+            query = query.Where(m => m.MatchDateUtc >= from);
+        if (filter.ToExclusiveUtc is DateTime to)
+            query = query.Where(m => m.MatchDateUtc < to);
+        if (venueId is Guid selectedVenueId)
+        {
+            var venueName = await db.Venues.AsNoTracking()
+                .Where(x => x.Id == selectedVenueId && !x.IsDeleted)
+                .Select(x => x.Name)
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(venueName))
+                return new HashSet<Guid>();
+            var name = venueName.Trim().ToLower();
+            query = query.Where(m => m.Venue != null && m.Venue.ToLower() == name);
+        }
+        if (formatIds is not null)
+            query = query.Where(m => formatIds.Contains(m.FormatId ?? Guid.Empty));
+        query = ApplyEventMatchFilter(query, filter.TournamentIds, filter.SeriesIds, filter.MatchIds);
+        return await query.Select(m => m.Id).ToHashSetAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Completed nets sessions inside the filter's date range.</summary>
+    private static Task<List<Guid>> HeadToHeadSessionIdsAsync(
+        ApiDbContext db, HeadToHeadFilter? filter, CancellationToken ct)
+    {
+        var query = db.NetSessions.AsNoTracking()
+            .Where(s => s.Status == NetSessionStatus.Completed && !s.IsDeleted);
+        if (filter?.FromUtc is DateTime from)
+            query = query.Where(s => s.SessionDateUtc >= from);
+        if (filter?.ToExclusiveUtc is DateTime to)
+            query = query.Where(s => s.SessionDateUtc < to);
+        return query.Select(s => s.Id).ToListAsync(ct);
+    }
+
     public static async Task<IReadOnlyList<ConfrontationDto>> BuildConfrontationsAsync(
         ApiDbContext db,
         Guid playerId,
         bool asBatterPerspective,
-        CancellationToken ct)
+        CancellationToken ct,
+        HeadToHeadFilter? filter = null)
     {
+        var scope = await HeadToHeadMatchIdsAsync(db, filter, ct).ConfigureAwait(false);
         var deliveries = asBatterPerspective
             ? await db.Deliveries.AsNoTracking()
                 .Where(d => d.BatterId == playerId || d.DismissedPlayerId == playerId)
                 .ToListAsync(ct).ConfigureAwait(false)
             : await db.Deliveries.AsNoTracking().Where(d => d.BowlerId == playerId).ToListAsync(ct).ConfigureAwait(false);
+        if (scope is not null)
+            deliveries.RemoveAll(d => !scope.Contains(d.MatchId));
 
         if (deliveries.Count == 0)
             return Array.Empty<ConfrontationDto>();
@@ -2235,25 +2326,26 @@ public static class StatsCalculator
     public static async Task<IReadOnlyList<FieldingVsDto>> BuildFieldingVsAsync(
         ApiDbContext db,
         Guid playerId,
-        CancellationToken ct)
+        CancellationToken ct,
+        HeadToHeadFilter? filter = null)
     {
+        var scope = await HeadToHeadMatchIdsAsync(db, filter, ct).ConfigureAwait(false);
         var deliveries = await db.Deliveries.AsNoTracking()
             .Where(d => d.FielderId == playerId)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        if (scope is not null)
+            deliveries.RemoveAll(d => !scope.Contains(d.MatchId));
         return await BuildFieldingVsFromDeliveriesAsync(db, playerId, deliveries, ct).ConfigureAwait(false);
     }
 
     public static async Task<IReadOnlyList<FieldingVsDto>> BuildNetsFieldingVsAsync(
         ApiDbContext db,
         Guid playerId,
-        CancellationToken ct)
+        CancellationToken ct,
+        HeadToHeadFilter? filter = null)
     {
-        var completedIds = await db.NetSessions.AsNoTracking()
-            .Where(s => s.Status == NetSessionStatus.Completed && !s.IsDeleted)
-            .Select(s => s.Id)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var completedIds = await HeadToHeadSessionIdsAsync(db, filter, ct).ConfigureAwait(false);
         if (completedIds.Count == 0)
             return Array.Empty<FieldingVsDto>();
 
@@ -2330,8 +2422,10 @@ public static class StatsCalculator
     public static async Task<IReadOnlyList<CaptainVsDto>> BuildCaptainVsAsync(
         ApiDbContext db,
         Guid playerId,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        HeadToHeadFilter? filter = null)
     {
+        var scope = await HeadToHeadMatchIdsAsync(db, filter, ct).ConfigureAwait(false);
         var teams = await db.Teams.AsNoTracking()
             .ToDictionaryAsync(t => t.Id, t => t, ct)
             .ConfigureAwait(false);
@@ -2352,6 +2446,8 @@ public static class StatsCalculator
                             || captainTeamIds.Contains(m.TeamBId)))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        if (scope is not null)
+            matches.RemoveAll(m => !scope.Contains(m.Id));
 
         var matchIds = matches.Select(m => m.Id).ToList();
         var innings = matchIds.Count == 0
@@ -2369,6 +2465,12 @@ public static class StatsCalculator
                         && (captainTeamIds.Contains(s.TeamAId) || captainTeamIds.Contains(s.TeamBId)))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        if (scope is not null)
+        {
+            // Filtered: keep only series that have a match inside the filter.
+            var seriesInScope = matches.Where(m => m.SeriesId is not null).Select(m => m.SeriesId!.Value).ToHashSet();
+            seriesList.RemoveAll(s => !seriesInScope.Contains(s.Id));
+        }
 
         var rows = new Dictionary<Guid, CaptainVsDto>();
         var nameIds = new HashSet<Guid> { playerId };
@@ -2477,13 +2579,10 @@ public static class StatsCalculator
         ApiDbContext db,
         Guid playerId,
         bool asBatterPerspective,
-        CancellationToken ct)
+        CancellationToken ct,
+        HeadToHeadFilter? filter = null)
     {
-        var completedIds = await db.NetSessions.AsNoTracking()
-            .Where(s => s.Status == NetSessionStatus.Completed && !s.IsDeleted)
-            .Select(s => s.Id)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var completedIds = await HeadToHeadSessionIdsAsync(db, filter, ct).ConfigureAwait(false);
         if (completedIds.Count == 0)
             return Array.Empty<ConfrontationDto>();
 
@@ -2987,6 +3086,62 @@ public static class StatsCalculator
                 case WicketType.RunOut: s.RunOutWkts++; break;
             }
         }
+    }
+
+    /// <summary>
+    /// Batting record per position. The position is the order in which batters came to the crease in the
+    /// innings: striker and non-striker of the first ball are 1 and 2, every new batter takes the next number.
+    /// Totals over all positions equal the player's batting row on the leaderboard.
+    /// </summary>
+    private static List<BattingPositionDto> BattingByPosition(
+        Guid playerId, List<Delivery> asBatter, List<Delivery> outs, IReadOnlyList<Delivery> all)
+    {
+        var inningsIds = asBatter.Concat(outs).Select(d => d.InningsId).ToHashSet();
+        var positionByInnings = new Dictionary<Guid, int>();
+        foreach (var inn in all.Where(d => inningsIds.Contains(d.InningsId)).GroupBy(d => d.InningsId))
+        {
+            var seen = new HashSet<Guid>();
+            foreach (var d in inn.OrderBy(x => x.Sequence))
+            {
+                foreach (var id in new[] { d.BatterId, d.NonStrikerId, d.DismissedPlayerId ?? Guid.Empty })
+                {
+                    if (id != Guid.Empty && seen.Add(id) && id == playerId)
+                        positionByInnings[inn.Key] = seen.Count;
+                }
+                if (positionByInnings.ContainsKey(inn.Key))
+                    break;
+            }
+        }
+
+        var rows = new List<BattingPositionDto>();
+        foreach (var group in positionByInnings.GroupBy(x => x.Value, x => x.Key).OrderBy(g => g.Key))
+        {
+            var ids = group.ToHashSet();
+            var balls = asBatter.Where(d => ids.Contains(d.InningsId)).ToList();
+            var dismissals = outs.Where(d => ids.Contains(d.InningsId)).ToList();
+            var s = new PlayerCareerDto();
+            ApplyBatting(s, balls);
+            ApplyDismissals(s, dismissals);
+            ApplyBattingMilestones(s, balls, dismissals);
+            rows.Add(new BattingPositionDto
+            {
+                Position = group.Key,
+                Innings = s.InningsBatted,
+                NotOuts = s.NotOuts,
+                Outs = s.Dismissals,
+                Runs = s.Runs,
+                Balls = s.BallsFaced,
+                Dots = s.Dots,
+                Fours = s.Fours,
+                Sixes = s.Sixes,
+                Fifties = s.Fifties,
+                Hundreds = s.Hundreds,
+                Ducks = s.Ducks,
+                HighestScore = s.HighestScore,
+                HighestScoreNotOut = s.HighestScoreNotOut
+            });
+        }
+        return rows;
     }
 
     private static void ApplyBattingMilestones(PlayerCareerDto s, List<Delivery> asBatter, List<Delivery> outs)

@@ -674,11 +674,15 @@ public interface IApiClient
         CancellationToken ct = default);
     Task<PlayerCareerSummary?> GetPlayerCareerAsync(Guid playerId, string source = "matches", CancellationToken ct = default);
     Task<IReadOnlyList<ApiMatchSummaryDto>> GetPlayerMatchesAsync(Guid playerId, CancellationToken ct = default);
-    Task<IReadOnlyList<ConfrontationStat>> GetBattingVsBowlersAsync(Guid playerId, string source = "matches", CancellationToken ct = default);
-    Task<IReadOnlyList<ConfrontationStat>> GetBowlingVsBattersAsync(Guid playerId, string source = "matches", CancellationToken ct = default);
-    Task<IReadOnlyList<FieldingVsStat>> GetFieldingVsAsync(Guid playerId, string source = "matches", CancellationToken ct = default);
-    Task<IReadOnlyList<CaptainVsStat>> GetCaptainVsAsync(Guid playerId, CancellationToken ct = default);
-    Task<IReadOnlyList<PartnershipStat>> GetPartnershipsAsync(Guid playerId, CancellationToken ct = default);
+    Task<IReadOnlyList<ConfrontationStat>> GetBattingVsBowlersAsync(Guid playerId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default);
+    Task<IReadOnlyList<ConfrontationStat>> GetBowlingVsBattersAsync(Guid playerId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default);
+    Task<IReadOnlyList<FieldingVsStat>> GetFieldingVsAsync(Guid playerId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default);
+    Task<IReadOnlyList<CaptainVsStat>> GetCaptainVsAsync(Guid playerId, HeadToHeadFilter? filter = null, CancellationToken ct = default);
+    Task<IReadOnlyList<PartnershipStat>> GetPartnershipsAsync(Guid playerId, HeadToHeadFilter? filter = null, CancellationToken ct = default);
+    /// <summary>One player's batting record per batting position, under the leaderboard's filters.</summary>
+    Task<IReadOnlyList<BattingPositionStat>> GetBattingPositionsAsync(
+        Guid playerId, HeadToHeadFilter filter, bool asCaptain = false, Guid? captainPlayerId = null,
+        bool captainOpponentSide = false, bool asPlayer = false, CancellationToken ct = default);
     Task<IReadOnlyList<PartnershipMatchStat>> GetPartnershipMatchesAsync(
         Guid playerId,
         Guid partnerId,
@@ -1397,13 +1401,10 @@ public sealed class ApiClient : IApiClient
             return await response.Content.ReadFromJsonAsync<PlayerCareerSummary>(JsonOptions, ct).ConfigureAwait(false);
         }, ct);
 
-    public Task<IReadOnlyList<ConfrontationStat>> GetBattingVsBowlersAsync(Guid playerId, string source = "matches", CancellationToken ct = default)
+    public Task<IReadOnlyList<ConfrontationStat>> GetBattingVsBowlersAsync(Guid playerId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default)
         => RunAsync(async http =>
         {
-            var url = $"api/stats/confrontations/{playerId:D}/vs-bowlers";
-            if (!string.IsNullOrWhiteSpace(source)
-                && !string.Equals(source, "matches", StringComparison.OrdinalIgnoreCase))
-                url += $"?source={Uri.EscapeDataString(source)}";
+            var url = $"api/stats/confrontations/{playerId:D}/vs-bowlers" + HeadToHeadQuery(filter, source);
             using var response = await http.GetAsync(url, ct).ConfigureAwait(false);
             await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
             var list = await response.Content.ReadFromJsonAsync<List<ConfrontationStat>>(JsonOptions, ct)
@@ -1411,13 +1412,10 @@ public sealed class ApiClient : IApiClient
             return (IReadOnlyList<ConfrontationStat>)(list ?? new List<ConfrontationStat>());
         }, ct);
 
-    public Task<IReadOnlyList<ConfrontationStat>> GetBowlingVsBattersAsync(Guid playerId, string source = "matches", CancellationToken ct = default)
+    public Task<IReadOnlyList<ConfrontationStat>> GetBowlingVsBattersAsync(Guid playerId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default)
         => RunAsync(async http =>
         {
-            var url = $"api/stats/confrontations/{playerId:D}/vs-batters";
-            if (!string.IsNullOrWhiteSpace(source)
-                && !string.Equals(source, "matches", StringComparison.OrdinalIgnoreCase))
-                url += $"?source={Uri.EscapeDataString(source)}";
+            var url = $"api/stats/confrontations/{playerId:D}/vs-batters" + HeadToHeadQuery(filter, source);
             using var response = await http.GetAsync(url, ct).ConfigureAwait(false);
             await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
             var list = await response.Content.ReadFromJsonAsync<List<ConfrontationStat>>(JsonOptions, ct)
@@ -1425,13 +1423,10 @@ public sealed class ApiClient : IApiClient
             return (IReadOnlyList<ConfrontationStat>)(list ?? new List<ConfrontationStat>());
         }, ct);
 
-    public Task<IReadOnlyList<FieldingVsStat>> GetFieldingVsAsync(Guid playerId, string source = "matches", CancellationToken ct = default)
+    public Task<IReadOnlyList<FieldingVsStat>> GetFieldingVsAsync(Guid playerId, string source = "matches", HeadToHeadFilter? filter = null, CancellationToken ct = default)
         => RunAsync(async http =>
         {
-            var url = $"api/stats/confrontations/{playerId:D}/vs-fielding";
-            if (!string.IsNullOrWhiteSpace(source)
-                && !string.Equals(source, "matches", StringComparison.OrdinalIgnoreCase))
-                url += $"?source={Uri.EscapeDataString(source)}";
+            var url = $"api/stats/confrontations/{playerId:D}/vs-fielding" + HeadToHeadQuery(filter, source);
             using var response = await http.GetAsync(url, ct).ConfigureAwait(false);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
                 return (IReadOnlyList<FieldingVsStat>)Array.Empty<FieldingVsStat>();
@@ -1441,10 +1436,10 @@ public sealed class ApiClient : IApiClient
             return (IReadOnlyList<FieldingVsStat>)(list ?? new List<FieldingVsStat>());
         }, ct);
 
-    public Task<IReadOnlyList<CaptainVsStat>> GetCaptainVsAsync(Guid playerId, CancellationToken ct = default)
+    public Task<IReadOnlyList<CaptainVsStat>> GetCaptainVsAsync(Guid playerId, HeadToHeadFilter? filter = null, CancellationToken ct = default)
         => RunAsync(async http =>
         {
-            using var response = await http.GetAsync($"api/stats/confrontations/{playerId:D}/vs-captains", ct)
+            using var response = await http.GetAsync($"api/stats/confrontations/{playerId:D}/vs-captains" + HeadToHeadQuery(filter), ct)
                 .ConfigureAwait(false);
             if (response.StatusCode == System.Net.HttpStatusCode.NotFound)
                 return (IReadOnlyList<CaptainVsStat>)Array.Empty<CaptainVsStat>();
@@ -1454,10 +1449,10 @@ public sealed class ApiClient : IApiClient
             return (IReadOnlyList<CaptainVsStat>)(list ?? new List<CaptainVsStat>());
         }, ct);
 
-    public Task<IReadOnlyList<PartnershipStat>> GetPartnershipsAsync(Guid playerId, CancellationToken ct = default)
+    public Task<IReadOnlyList<PartnershipStat>> GetPartnershipsAsync(Guid playerId, HeadToHeadFilter? filter = null, CancellationToken ct = default)
         => RunAsync(async http =>
         {
-            using var response = await http.GetAsync($"api/stats/confrontations/{playerId:D}/partnerships", ct).ConfigureAwait(false);
+            using var response = await http.GetAsync($"api/stats/confrontations/{playerId:D}/partnerships" + HeadToHeadQuery(filter), ct).ConfigureAwait(false);
             await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
             var list = await response.Content.ReadFromJsonAsync<List<PartnershipStat>>(JsonOptions, ct).ConfigureAwait(false);
             return (IReadOnlyList<PartnershipStat>)(list ?? new List<PartnershipStat>());
@@ -2189,6 +2184,48 @@ public sealed class ApiClient : IApiClient
                 qs += $"&{key}={id:D}";
         }
         return qs;
+    }
+
+    public Task<IReadOnlyList<BattingPositionStat>> GetBattingPositionsAsync(
+        Guid playerId, HeadToHeadFilter filter, bool asCaptain = false, Guid? captainPlayerId = null,
+        bool captainOpponentSide = false, bool asPlayer = false, CancellationToken ct = default)
+        => RunAsync(async http =>
+        {
+            var extra = new List<string>();
+            if (asCaptain) extra.Add("asCaptain=true");
+            if (asPlayer) extra.Add("asPlayer=true");
+            if (captainPlayerId is Guid captainId && captainId != Guid.Empty)
+                extra.Add($"captainPlayerId={captainId:D}");
+            if (captainOpponentSide) extra.Add("captainOpponentSide=true");
+            var url = $"api/stats/batting-positions/{playerId:D}" + HeadToHeadQuery(filter, null, extra);
+            using var response = await http.GetAsync(url, ct).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+            var list = await response.Content.ReadFromJsonAsync<List<BattingPositionStat>>(JsonOptions, ct)
+                .ConfigureAwait(false);
+            return (IReadOnlyList<BattingPositionStat>)(list ?? new List<BattingPositionStat>());
+        }, ct);
+
+    /// <summary>Empty, or "?..." with every filter that is set.</summary>
+    private static string HeadToHeadQuery(HeadToHeadFilter? filter, string? source = null, List<string>? extra = null)
+    {
+        var query = extra ?? new List<string>();
+        if (!string.IsNullOrWhiteSpace(source)
+            && !string.Equals(source, "matches", StringComparison.OrdinalIgnoreCase))
+            query.Add($"source={Uri.EscapeDataString(source)}");
+        if (filter is not null)
+        {
+            if (filter.FromUtc is DateTime from)
+                query.Add($"fromUtc={Uri.EscapeDataString(from.ToString("O"))}");
+            if (filter.ToExclusiveUtc is DateTime to)
+                query.Add($"toExclusiveUtc={Uri.EscapeDataString(to.ToString("O"))}");
+            if (filter.VenueId is Guid venueId && venueId != Guid.Empty)
+                query.Add($"venueId={venueId:D}");
+            AppendFormatIds(query, filter.FormatIds);
+            AppendGuidIds(query, "tournamentIds", filter.TournamentIds);
+            AppendGuidIds(query, "seriesIds", filter.SeriesIds);
+            AppendGuidIds(query, "matchIds", filter.MatchIds);
+        }
+        return query.Count == 0 ? string.Empty : "?" + string.Join("&", query);
     }
 
     private static void AppendFormatIds(List<string> query, IReadOnlyList<Guid>? formatIds)

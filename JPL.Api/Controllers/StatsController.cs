@@ -99,6 +99,26 @@ public sealed class StatsController : ControllerBase
             toExclusiveUtc, venueId, source, formatIds, tournamentIds, seriesIds, matchIds,
             attendanceFromDebut, asCaptain, captainPlayerId, captainOpponentSide, asPlayer, ct));
 
+    /// <summary>One player's batting record per batting position (Statistics · Batting).</summary>
+    [HttpGet("batting-positions/{playerId:guid}")]
+    public Task<ActionResult<IReadOnlyList<BattingPositionDto>>> BattingPositions(
+        Guid playerId,
+        [FromQuery] DateTime? fromUtc,
+        [FromQuery] DateTime? toExclusiveUtc,
+        [FromQuery] Guid? venueId,
+        [FromQuery] Guid[]? formatIds,
+        [FromQuery] Guid[]? tournamentIds,
+        [FromQuery] Guid[]? seriesIds,
+        [FromQuery] Guid[]? matchIds,
+        [FromQuery] bool asCaptain = false,
+        [FromQuery] Guid? captainPlayerId = null,
+        [FromQuery] bool captainOpponentSide = false,
+        [FromQuery] bool asPlayer = false,
+        CancellationToken ct = default)
+        => Run(() => StatsEndpoints.BattingPositionsAsync(_db, playerId, fromUtc, toExclusiveUtc, venueId,
+            formatIds, tournamentIds, seriesIds, matchIds, asCaptain, captainPlayerId, captainOpponentSide,
+            asPlayer, ct));
+
     /// <summary>Batting / Bowling / All-rounder / Fielder / Captain / Team rankings from server DB.</summary>
     [HttpGet("rankings")]
     public Task<ActionResult<RankingsDto>> Rankings(
@@ -202,32 +222,39 @@ public sealed class StatsController : ControllerBase
     public Task<ActionResult<IReadOnlyList<ConfrontationDto>>> BattingVsBowlers(
         Guid playerId,
         [FromQuery] string? source,
+        [FromQuery] HeadToHeadFilter filter,
         CancellationToken ct)
-        => Run(() => StatsEndpoints.BattingVsBowlersAsync(_db, playerId, source, ct));
+        => Run(() => StatsEndpoints.BattingVsBowlersAsync(_db, playerId, source, filter, ct));
 
     [HttpGet("confrontations/{playerId:guid}/vs-batters")]
     public Task<ActionResult<IReadOnlyList<ConfrontationDto>>> BowlingVsBatters(
         Guid playerId,
         [FromQuery] string? source,
+        [FromQuery] HeadToHeadFilter filter,
         CancellationToken ct)
-        => Run(() => StatsEndpoints.BowlingVsBattersAsync(_db, playerId, source, ct));
+        => Run(() => StatsEndpoints.BowlingVsBattersAsync(_db, playerId, source, filter, ct));
 
     [HttpGet("confrontations/{playerId:guid}/vs-fielding")]
     public Task<ActionResult<IReadOnlyList<FieldingVsDto>>> FieldingVsBatters(
         Guid playerId,
         [FromQuery] string? source,
+        [FromQuery] HeadToHeadFilter filter,
         CancellationToken ct)
-        => Run(() => StatsEndpoints.FieldingVsAsync(_db, playerId, source, ct));
+        => Run(() => StatsEndpoints.FieldingVsAsync(_db, playerId, source, filter, ct));
 
     [HttpGet("confrontations/{playerId:guid}/vs-captains")]
     public Task<ActionResult<IReadOnlyList<CaptainVsDto>>> CaptainVsCaptains(
         Guid playerId,
+        [FromQuery] HeadToHeadFilter filter,
         CancellationToken ct)
-        => Run(() => StatsEndpoints.CaptainVsAsync(_db, playerId, ct));
+        => Run(() => StatsEndpoints.CaptainVsAsync(_db, playerId, filter, ct));
 
     [HttpGet("confrontations/{playerId:guid}/partnerships")]
-    public Task<ActionResult<IReadOnlyList<PartnershipDto>>> Partnerships(Guid playerId, CancellationToken ct)
-        => Run(() => StatsEndpoints.PartnershipsAsync(_db, playerId, ct));
+    public Task<ActionResult<IReadOnlyList<PartnershipDto>>> Partnerships(
+        Guid playerId,
+        [FromQuery] HeadToHeadFilter filter,
+        CancellationToken ct)
+        => Run(() => StatsEndpoints.PartnershipsAsync(_db, playerId, filter, ct));
 
     [HttpGet("partnerships")]
     public Task<ActionResult<IReadOnlyList<PartnershipDto>>> AllPartnerships(
