@@ -56,9 +56,11 @@ public sealed class GuestWebGateway
 
         context.Request.Path = target;
         context.Items[ItemKey] = true;
-        // Live data must stay fresh; photos and logos may be cached by the browser.
-        if (!target.EndsWith("/image", StringComparison.OrdinalIgnoreCase)
-            && !target.EndsWith("/logo", StringComparison.OrdinalIgnoreCase))
+        // Live data must stay fresh. Photos may be kept by the browser, but it must ask whether
+        // they changed (304 when not), so a replaced photo shows at once.
+        if (target.EndsWith("/image", StringComparison.OrdinalIgnoreCase))
+            context.Response.Headers.CacheControl = "no-cache";
+        else if (!target.EndsWith("/logo", StringComparison.OrdinalIgnoreCase))
             context.Response.Headers.CacheControl = "no-store";
         await _next(context).ConfigureAwait(false);
     }

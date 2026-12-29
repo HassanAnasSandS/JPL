@@ -206,11 +206,11 @@ async function setLeague(id) {
     .then(l => { if (l) store.set('lg:' + id, { id: l.id, name: l.name, createdAtUtc: l.createdAtUtc }); return l; });
   C.league = known || await fresh.catch(() => ({ id, name: 'League' }));
   if (known) fresh.then(l => { if (l && C.lid === id && l.name !== known.name) { C.league = l; paintShell(document.querySelector('.ltabs a.on')?.getAttribute('href')?.split('/')[3] || 'matches'); } }).catch(() => { });
-  // photo lists can be slow: use the last known ones at once, wait at most 2 s for fresh ones
+  // photo lists can be slow: wait briefly for fresh ones, else use the last known
   const cp = store.get('ph:' + id), ct = store.get('tph:' + id);
   if (cp) PH = new Set(cp); if (ct) TPH = new Set(ct);
   const freshPh = Promise.all([photoIds(), teamPhotoIds()]).then(([a, b]) => { if (C.lid !== id) return; PH = a; TPH = b; store.set('ph:' + id, [...a]); store.set('tph:' + id, [...b]); });
-  await Promise.race([freshPh, new Promise(ok => setTimeout(ok, cp ? 0 : 2000))]).catch(() => { });
+  await Promise.race([freshPh, new Promise(ok => setTimeout(ok, cp ? 1200 : 2000))]).catch(() => { });
 }
 
 /* ── shared widgets ── */

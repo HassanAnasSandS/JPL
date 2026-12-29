@@ -168,6 +168,7 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
     private readonly IStatsOfflineCacheWarmer _statsCacheWarmer;
     private readonly ISyncLogService _syncLog;
     private readonly ISessionLifetime _lifetime;
+    private readonly LeagueImageSync _images;
     private bool CanSyncCurrentLeague
         => LeagueSyncPolicy.AllowsLocalOfflineSync(_auth.Current, _league.CurrentLeagueId);
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -182,7 +183,8 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
 
     public SyncService(IDbContextFactory<JplDbContext> dbFactory, ISqlServerSyncClient remote,
         ILeagueContext league, IAuthService auth, ILivePublisher live,
-        IStatsOfflineCacheWarmer statsCacheWarmer, ISyncLogService syncLog, ISessionLifetime lifetime)
+        IStatsOfflineCacheWarmer statsCacheWarmer, ISyncLogService syncLog, ISessionLifetime lifetime,
+        LeagueImageSync images)
     {
         _dbFactory = dbFactory;
         _remote = remote;
@@ -192,6 +194,7 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         _statsCacheWarmer = statsCacheWarmer;
         _syncLog = syncLog;
         _lifetime = lifetime;
+        _images = images;
         _lifetime.RegisterDrain(DrainForSessionEndAsync);
     }
 
@@ -352,6 +355,36 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         return state.HadChanges ? AutoSyncOutcome.Changed : AutoSyncOutcome.NoChanges;
     }
 
+    /// <summary>
+    /// Photos and logos, after the rows they belong to. A picture that fails stays queued and
+    /// is reported in Sync Logs; it never stops the rest of the Sync.
+    /// </summary>
+    private async Task SyncImagesAsync(Guid leagueId, AutoRunState? auto, CancellationToken ct)
+    {
+        try
+        {
+            var result = await _images.RunAsync(leagueId, !LeagueSubscriptionState.IsReadOnly(leagueId), ct)
+                .ConfigureAwait(false);
+            if (auto is not null)
+            {
+                auto.Pushed += result.Sent;
+                auto.Pulled += result.Received;
+            }
+            if (result.Sent > 0 || result.Received > 0)
+                await _syncLog.SuccessAsync("Photos",
+                    $"Photos and logos: {result.Sent} sent, {result.Received} received.", ct: ct).ConfigureAwait(false);
+            if (result.Problems.Count > 0)
+                await _syncLog.WarnAsync("Photos",
+                    $"{result.Problems.Count} photo(s) could not be synced. They will be tried again on the next Sync.",
+                    string.Join(Environment.NewLine, result.Problems), ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException && !IsOfflineSyncFailure(ex))
+        {
+            await _syncLog.WarnAsync("Photos", "Photos could not be synced. They will be tried again on the next Sync.",
+                ex.ToString(), ct).ConfigureAwait(false);
+        }
+    }
+
     private void BeginSyncAllLock()
     {
         Interlocked.Exchange(ref _isSyncing, 1);
@@ -469,6 +502,7 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
             await ReplayDeferredPullsAsync(ct).ConfigureAwait(false);
             await PruneCompletedOutboxAsync(ct).ConfigureAwait(false);
             await RemoveServerOnlyModuleRowsAsync(ct).ConfigureAwait(false);
+            await SyncImagesAsync(leagueId, auto, ct).ConfigureAwait(false);
             // Statistics are computed on the device from local data (StatsService.Local), so
             // Sync no longer downloads server-computed leaderboards.
             ThrowIfSessionChanged(stamp, ct);

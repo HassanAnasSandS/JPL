@@ -192,8 +192,18 @@ public sealed class AuthHttpMessageHandler : DelegatingHandler
             || path.Contains("/api/sync/snapshot", StringComparison.OrdinalIgnoreCase))
             return canSync && isSyncing && method == HttpMethod.Get;
 
+        // Player photos and team logos: only the Sync step itself, never a page that asks meanwhile.
+        if (IsPhotoPath(path))
+            return canSync && isSyncing && isSyncScope;
+
         return false;
     }
+
+    private static bool IsPhotoPath(string path)
+        => (path.Contains("/api/players/", StringComparison.OrdinalIgnoreCase)
+            || path.Contains("/api/teams/", StringComparison.OrdinalIgnoreCase))
+           && (path.EndsWith("/image", StringComparison.OrdinalIgnoreCase)
+               || path.EndsWith("/photos/versions", StringComparison.OrdinalIgnoreCase));
 }
 
 /// <summary>Marks API requests that are part of a Sync workflow, excluding concurrent page requests.</summary>

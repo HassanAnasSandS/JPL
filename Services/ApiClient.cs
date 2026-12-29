@@ -601,6 +601,7 @@ public interface IApiClient
     Task<ApiPlayerDto> UpdatePlayerAsync(Guid id, object body, CancellationToken ct = default);
     Task DeletePlayerAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<Guid>> GetPlayerPhotoIdsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<ApiPhotoVersion>> GetPlayerPhotoVersionsAsync(CancellationToken ct = default);
     Task<byte[]?> GetPlayerImageAsync(Guid id, CancellationToken ct = default);
     Task UploadPlayerImageAsync(Guid id, byte[] bytes, string fileName, CancellationToken ct = default);
     Task DeletePlayerImageAsync(Guid id, CancellationToken ct = default);
@@ -613,6 +614,7 @@ public interface IApiClient
     Task<ApiTeamDto> UpdateTeamAsync(Guid id, object body, CancellationToken ct = default);
     Task DeleteTeamAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<Guid>> GetTeamPhotoIdsAsync(CancellationToken ct = default);
+    Task<IReadOnlyList<ApiPhotoVersion>> GetTeamPhotoVersionsAsync(CancellationToken ct = default);
     Task<byte[]?> GetTeamImageAsync(Guid id, CancellationToken ct = default);
     Task UploadTeamImageAsync(Guid id, byte[] bytes, string fileName, CancellationToken ct = default);
     Task DeleteTeamImageAsync(Guid id, CancellationToken ct = default);
@@ -1068,6 +1070,16 @@ public sealed class ApiClient : IApiClient
             await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
         }, ct);
 
+    private Task<IReadOnlyList<ApiPhotoVersion>> GetPhotoVersionsAsync(string url, CancellationToken ct)
+        => RunAsync(async http =>
+        {
+            using var response = await http.GetAsync(url, ct).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+            var list = await response.Content.ReadFromJsonAsync<List<ApiPhotoVersion>>(JsonOptions, ct)
+                .ConfigureAwait(false);
+            return (IReadOnlyList<ApiPhotoVersion>)(list ?? new List<ApiPhotoVersion>());
+        }, ct);
+
     public Task<IReadOnlyList<Guid>> GetPlayerPhotoIdsAsync(CancellationToken ct = default)
         => RunAsync(async http =>
         {
@@ -1077,6 +1089,9 @@ public sealed class ApiClient : IApiClient
                 .ConfigureAwait(false);
             return (IReadOnlyList<Guid>)(list ?? new List<Guid>());
         }, ct);
+
+    public Task<IReadOnlyList<ApiPhotoVersion>> GetPlayerPhotoVersionsAsync(CancellationToken ct = default)
+        => GetPhotoVersionsAsync("api/players/photos/versions", ct);
 
     public Task<byte[]?> GetPlayerImageAsync(Guid id, CancellationToken ct = default)
         => RunAsync(async http =>
@@ -1158,6 +1173,9 @@ public sealed class ApiClient : IApiClient
                 .ConfigureAwait(false);
             return (IReadOnlyList<Guid>)(list ?? new List<Guid>());
         }, ct);
+
+    public Task<IReadOnlyList<ApiPhotoVersion>> GetTeamPhotoVersionsAsync(CancellationToken ct = default)
+        => GetPhotoVersionsAsync("api/teams/photos/versions", ct);
 
     public Task<byte[]?> GetTeamImageAsync(Guid id, CancellationToken ct = default)
         => RunAsync(async http =>

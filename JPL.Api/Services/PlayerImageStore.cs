@@ -64,6 +64,12 @@ public sealed class PlayerImageStore
         return true;
     }
 
+    /// <summary>Changes whenever the stored file is replaced; null when the file does not exist.</summary>
+    public long? VersionOf(Guid leagueId, string? imagePath)
+        => TryGetFullPath(leagueId, imagePath, out var fullPath, out _)
+            ? new DateTimeOffset(File.GetLastWriteTimeUtc(fullPath)).ToUnixTimeMilliseconds()
+            : null;
+
     public void Delete(Guid leagueId, string? imagePath)
     {
         var name = Path.GetFileName(imagePath ?? string.Empty);

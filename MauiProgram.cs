@@ -185,6 +185,7 @@ public static class MauiProgram
         builder.Services.AddSingleton<ILiveHubClient, LiveHubClient>();
         builder.Services.AddSingleton<IStatsOfflineCacheWarmer, StatsOfflineCacheWarmer>();
         builder.Services.AddSingleton<ISyncLogService, SyncLogService>();
+        builder.Services.AddSingleton<LeagueImageSync>();
         builder.Services.AddSingleton<SyncService>();
         builder.Services.AddSingleton<ISyncService>(sp => sp.GetRequiredService<SyncService>());
         builder.Services.AddSingleton<ISyncTrigger>(sp => sp.GetRequiredService<SyncService>());

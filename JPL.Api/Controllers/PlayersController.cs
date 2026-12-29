@@ -102,12 +102,26 @@ public sealed class PlayersController : ControllerBase
     [HttpGet("photos")]
     public async Task<ActionResult<IReadOnlyList<Guid>>> PhotoIds(CancellationToken ct)
     {
-        var ids = await _db.Players.AsNoTracking()
+        var rows = await StoredPhotosAsync(ct).ConfigureAwait(false);
+        return Ok(rows.Where(r => r.Version != PhotoVersionDto.FileMissing).Select(r => r.Id).ToList());
+    }
+
+    /// <summary>Stored photos with a version, so the League Admin app can sync only what changed.</summary>
+    [HttpGet("photos/versions")]
+    public async Task<ActionResult<IReadOnlyList<PhotoVersionDto>>> PhotoVersions(CancellationToken ct)
+        => Ok(await StoredPhotosAsync(ct).ConfigureAwait(false));
+
+    // A row may still name a file that is gone. Such a photo cannot be shown, but the app is told,
+    // so it can send its own copy again.
+    private async Task<List<PhotoVersionDto>> StoredPhotosAsync(CancellationToken ct)
+    {
+        var rows = await _db.Players.AsNoTracking()
             .Where(p => !p.IsDeleted && p.ImagePath != null && p.ImagePath != "")
-            .Select(p => p.Id)
+            .Select(p => new { p.Id, p.ImagePath })
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return Ok(ids);
+        return rows.Select(r => new PhotoVersionDto(
+            r.Id, _images.VersionOf(_league.CurrentLeagueId, r.ImagePath) ?? PhotoVersionDto.FileMissing)).ToList();
     }
 
     [HttpGet("{id:guid}/image")]

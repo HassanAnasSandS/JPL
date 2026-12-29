@@ -19,6 +19,7 @@ public sealed class PlayerImageService : IPlayerImageService
     private readonly SemaphoreSlim _gate = new(1, 1);
     private Guid? _lastUserId;
     private bool? _lastLocalMode;
+    private int _lastDiskRevision;
 
     public PlayerImageService(IApiClient api, IAuthService auth)
     {
@@ -47,8 +48,10 @@ public sealed class PlayerImageService : IPlayerImageService
         try
         {
             var userId = _auth.Current?.UserId;
-            if (_lastUserId != userId || _lastLocalMode != UsesLocalStorage)
+            var diskRevision = ImageDiskCache.Revision;
+            if (_lastUserId != userId || _lastLocalMode != UsesLocalStorage || _lastDiskRevision != diskRevision)
             {
+                _lastDiskRevision = diskRevision;
                 _bytes.Clear();
                 _lastUserId = userId;
                 _lastLocalMode = UsesLocalStorage;
@@ -176,7 +179,8 @@ public sealed class PlayerImageService : IPlayerImageService
         }
         if (UsesLocalStorage)
         {
-            await ImageDiskCache.SaveAsync(Kind, playerId, jpegBytes, ct).ConfigureAwait(false);
+            // Sync sends it to the server (LeagueImageSync).
+            await ImageDiskCache.SaveForUploadAsync(Kind, playerId, jpegBytes, ct).ConfigureAwait(false);
             return;
         }
 
@@ -194,7 +198,10 @@ public sealed class PlayerImageService : IPlayerImageService
     {
         Invalidate(playerId);
         if (UsesLocalStorage)
+        {
+            ImageDiskCache.DeleteForUpload(Kind, playerId);
             return;
+        }
         try
         {
             await _api.DeletePlayerImageAsync(playerId, ct).ConfigureAwait(false);
