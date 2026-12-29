@@ -1919,7 +1919,7 @@ public partial class StatsViewModel : ObservableObject
                      })
             {
                 if (rows.FirstOrDefault(r => r.PlayerId == career.PlayerId) is { } row)
-                    PlayerRanks.Add($"#{row.Rank} {name}");
+                    PlayerRanks.Add($"#{row.Rank} {name}" + (row.HasCareerBest ? $" · {row.CareerBestText}" : string.Empty));
             }
         }
         catch (Exception)

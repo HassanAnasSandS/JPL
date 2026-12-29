@@ -727,6 +727,11 @@ public sealed class RankingRow
     public string SecondaryValue { get; set; } = string.Empty;
     public string Detail { get; set; } = string.Empty;
     public string RankText => $"#{Rank}";
+    /// <summary>Best place ever held in this ranking, over all matches; filters do not change it.</summary>
+    public int? CareerBestRank { get; set; }
+    public DateTime? CareerBestDateUtc { get; set; }
+    public bool HasCareerBest => CareerBestRank is > 0;
+    public string CareerBestText => HasCareerBest ? $"Career best #{CareerBestRank}" : string.Empty;
     public string PrimaryLine => $"{PrimaryLabel} {PrimaryValue}";
     public string SecondaryLine => $"{SecondaryLabel} {SecondaryValue}";
     public RankingBreakdown? Breakdown { get; set; }
@@ -759,6 +764,45 @@ public sealed class RankingBreakdown
     public bool HasPositive => Positive.Count > 0;
     public bool HasNegative => Negative.Count > 0;
     public bool HasNote => !string.IsNullOrWhiteSpace(Note);
+}
+
+public sealed class CareerBestRank
+{
+    public Guid Id { get; set; }
+    public int Rank { get; set; }
+    public DateTime DateUtc { get; set; }
+}
+
+public sealed class CareerBestRanks
+{
+    public List<CareerBestRank> Batting { get; set; } = new();
+    public List<CareerBestRank> Bowling { get; set; } = new();
+    public List<CareerBestRank> AllRounder { get; set; } = new();
+    public List<CareerBestRank> Fielder { get; set; } = new();
+    public List<CareerBestRank> Captain { get; set; } = new();
+    public List<CareerBestRank> Team { get; set; } = new();
+
+    public void ApplyTo(RankingsBundle bundle)
+    {
+        Apply(bundle.Batting, Batting);
+        Apply(bundle.Bowling, Bowling);
+        Apply(bundle.AllRounder, AllRounder);
+        Apply(bundle.Fielder, Fielder);
+        Apply(bundle.Captain, Captain);
+        Apply(bundle.Team, Team);
+    }
+
+    private static void Apply(IReadOnlyList<RankingRow> rows, List<CareerBestRank> best)
+    {
+        var byId = best.ToDictionary(b => b.Id);
+        foreach (var row in rows)
+        {
+            if (!byId.TryGetValue(row.PlayerId, out var b))
+                continue;
+            row.CareerBestRank = b.Rank;
+            row.CareerBestDateUtc = b.DateUtc;
+        }
+    }
 }
 
 public sealed class RankingsBundle

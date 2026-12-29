@@ -28,8 +28,8 @@
 		<ApplicationId>com.jpl.cricketscorer</ApplicationId>
 
 		<!-- Versions -->
-		<ApplicationDisplayVersion>1.0.23</ApplicationDisplayVersion>
-		<ApplicationVersion>26</ApplicationVersion>
+		<ApplicationDisplayVersion>1.0.24</ApplicationDisplayVersion>
+		<ApplicationVersion>27</ApplicationVersion>
 
 		<!-- Unpackaged desktop exe — avoids MSIX packaging issues for local debug. -->
 		<WindowsPackageType>None</WindowsPackageType>
@@ -95,6 +95,7 @@
 	</PropertyGroup>
 	<ItemGroup>
 		<Compile Include="JPL.Api\Services\StatsCalculator.cs" Link="Services\LocalStats\Server\StatsCalculator.cs" />
+		<Compile Include="JPL.Api\Services\CareerBestRanks.cs" Link="Services\LocalStats\Server\CareerBestRanks.cs" />
 		<Compile Include="JPL.Api\Services\StatsEndpoints.cs" Link="Services\LocalStats\Server\StatsEndpoints.cs" />
 		<Compile Include="JPL.Api\Services\StatsListSort.cs" Link="Services\LocalStats\Server\StatsListSort.cs" />
 		<Compile Include="JPL.Api\Services\EventAwardsCalculator.cs" Link="Services\LocalStats\Server\EventAwardsCalculator.cs" />

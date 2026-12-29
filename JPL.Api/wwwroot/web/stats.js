@@ -224,7 +224,7 @@ route('rankings', async view => {
     const isTeam = RF.cat === 'team';
     const link = r => isTeam ? '#' : `#/l/${C.lid}/players/${r.playerId}`;
     const pic = (r, cls) => isTeam ? `<div class="av ini ${cls}">${esc(initials(r.playerName.split(' · ')[0]))}</div>` : av(r.playerId, r.playerName, cls);
-    const row = r => `<a class="rk ${r.rank <= 3 ? 'top' + r.rank : ''}" href="${link(r)}"><span class="n">${r.rank}</span>${pic(r, '')}<div class="grow" style="min-width:0"><div class="t ellip">${esc(r.playerName)}</div><div class="s ellip">${esc(r.detail || '')}</div></div><div class="pv"><b>${esc(r.primaryValue)}</b><span>${esc(r.primaryLabel)}</span></div>${r.secondaryLabel ? `<div class="pv hide-sm"><b>${esc(r.secondaryValue)}</b><span>${esc(r.secondaryLabel)}</span></div>` : ''}</a>`;
+    const row = r => `<a class="rk ${r.rank <= 3 ? 'top' + r.rank : ''}" href="${link(r)}"><span class="n">${r.rank}</span>${pic(r, '')}<div class="grow" style="min-width:0"><div class="t ellip">${esc(r.playerName)}</div><div class="s ellip">${esc(r.detail || '')}</div>${bestRank(r)}</div><div class="pv"><b>${esc(r.primaryValue)}</b><span>${esc(r.primaryLabel)}</span></div>${r.secondaryLabel ? `<div class="pv hide-sm"><b>${esc(r.secondaryValue)}</b><span>${esc(r.secondaryLabel)}</span></div>` : ''}</a>`;
     let turn = 0;
     const list = () => {
       const my = ++turn;   // an older search must not draw its podium over the newer one
@@ -235,7 +235,7 @@ route('rankings', async view => {
           const r = await get('stats/rankings/page', { skip, take: 20, q: RF.q, category: RF.cat, ...dateParams(RF), ...eventParams(RF) });
           if (my === turn && $('#pod') && skip === 0 && !RF.q && r.items.length >= 3) {
             const t = r.items.slice(0, 3), order = [t[1], t[0], t[2]];
-            $('#pod').innerHTML = `<div class="podium">${order.map(x => `<a class="pod p${x.rank}" href="${link(x)}">${pic(x, 'lg')}<span class="medal">${['🥇', '🥈', '🥉'][x.rank - 1]}</span><b class="ellip">${esc(x.playerName)}</b><span class="v">${esc(x.primaryValue)} <small>${esc(x.primaryLabel)}</small></span></a>`).join('')}</div>`;
+            $('#pod').innerHTML = `<div class="podium">${order.map(x => `<a class="pod p${x.rank}" href="${link(x)}">${pic(x, 'lg')}<span class="medal">${['🥇', '🥈', '🥉'][x.rank - 1]}</span><b class="ellip">${esc(x.playerName)}</b><span class="v">${esc(x.primaryValue)} <small>${esc(x.primaryLabel)}</small></span>${bestRank(x)}</a>`).join('')}</div>`;
           }
           return r;
         },

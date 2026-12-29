@@ -48,10 +48,15 @@ public sealed class PublicPlayerCard
     public string EconText { get; set; } = "-";
     public string BowlAvgText { get; set; } = "-";
     public int? BatRank { get; set; }
+    public int? BatBestRank { get; set; }
     public int? BowlRank { get; set; }
+    public int? BowlBestRank { get; set; }
     public int? AllRounderRank { get; set; }
+    public int? AllRounderBestRank { get; set; }
     public int? FieldRank { get; set; }
+    public int? FieldBestRank { get; set; }
     public int? CaptainRank { get; set; }
+    public int? CaptainBestRank { get; set; }
     public string Headline { get; set; } = "";
 }
 
@@ -68,6 +73,7 @@ public sealed class PublicLeaderRow
     public double BarRatio { get; set; }
     public string BarColor { get; set; } = "#F5B400";
     public string Pts { get; set; } = "";
+    public int? CareerBestRank { get; set; }
 }
 
 public sealed class PublicPlayerDirectory
@@ -193,6 +199,8 @@ public static class PublicPlayerIdentity
         var board = await StatsCalculator.BuildLeaderboardAsync(db, ct: ct).ConfigureAwait(false);
         var byId = board.ToDictionary(p => p.PlayerId);
         var ranks = StatsCalculator.BuildRankingsFromBoard(board);
+        StatsCalculator.ApplyCareerBest(ranks,
+            await StatsCalculator.BuildCareerBestRanksAsync(db, ct).ConfigureAwait(false));
         var teams = await db.Teams.AsNoTracking()
             .Where(t => !t.IsDeleted)
             .Include(t => t.TeamPlayers)
@@ -221,6 +229,8 @@ public static class PublicPlayerIdentity
             => c is null || c.Wickets <= 0 ? "-" : (c.RunsConceded / (double)c.Wickets).ToString("0.#");
         static int? RankOf(IReadOnlyList<RankingRowDto> rows, Guid id)
             => rows.FirstOrDefault(r => r.PlayerId == id)?.Rank;
+        static int? BestOf(IReadOnlyList<RankingRowDto> rows, Guid id)
+            => rows.FirstOrDefault(r => r.PlayerId == id)?.CareerBestRank;
 
         var cards = new List<PublicPlayerCard>();
         foreach (var p in players)
@@ -277,10 +287,15 @@ public static class PublicPlayerIdentity
                 EconText = EconText(career),
                 BowlAvgText = BowlAvgText(career),
                 BatRank = RankOf(ranks.Batting, p.Id),
+                BatBestRank = BestOf(ranks.Batting, p.Id),
                 BowlRank = RankOf(ranks.Bowling, p.Id),
+                BowlBestRank = BestOf(ranks.Bowling, p.Id),
                 AllRounderRank = RankOf(ranks.AllRounder, p.Id),
+                AllRounderBestRank = BestOf(ranks.AllRounder, p.Id),
                 FieldRank = RankOf(ranks.Fielder, p.Id),
+                FieldBestRank = BestOf(ranks.Fielder, p.Id),
                 CaptainRank = RankOf(ranks.Captain, p.Id),
+                CaptainBestRank = BestOf(ranks.Captain, p.Id),
                 Headline = runs + wkts == 0
                     ? (BlankToNull(p.PlayingRole) ?? "Cric360 player")
                     : $"{runs} runs · {wkts} wkts"
@@ -396,7 +411,8 @@ public static class PublicPlayerIdentity
                 SortScore = r.SortScore,
                 BarRatio = ratio,
                 BarColor = r.SortScore < 0 ? "#C62828" : RankBarPalette[i % RankBarPalette.Length],
-                Pts = string.IsNullOrWhiteSpace(r.PrimaryValue) ? r.Detail : r.PrimaryValue
+                Pts = string.IsNullOrWhiteSpace(r.PrimaryValue) ? r.Detail : r.PrimaryValue,
+                CareerBestRank = r.CareerBestRank
             };
         }).ToList();
     }

@@ -57,6 +57,8 @@ const teamPhotoIds = () => cached('tphotos', async () => new Set(await get('team
 const formats = () => cached('formats', () => get('formats').then(r => (r || []).filter(f => !f.isDeleted)));
 const filterOptions = () => cached('fopts', () => get('stats/filter-options'));
 const leagueRanks = () => get('stats/rankings');
+/* best place ever held in that ranking, over all matches (filters do not change it) */
+const bestRank = r => r.careerBestRank ? `<span class="best" title="First reached on ${fmtDate(r.careerBestDateUtc)}">Career best #${r.careerBestRank}</span>` : '';
 const venues = () => cached('venues', () => get('venues').then(r => (r || []).filter(v => !v.isDeleted)).catch(() => []));
 const allPlayers = () => cached('players', async () => {
   const out = []; for (let s = 0; ; s += 100) { const p = await get('players/page', { skip: s, take: 100, status: 'all' }); out.push(...p.items); if (out.length >= p.totalCount || !p.items.length) break; }

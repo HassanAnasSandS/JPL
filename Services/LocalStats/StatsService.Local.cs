@@ -348,6 +348,9 @@ public sealed partial class StatsService
             (db, token) => Srv.StatsEndpoints.TeamRankingsAsync(db, fromUtc, toExclusiveUtc, formatIds,
                 tournamentIds, seriesIds, matchIds, token), ct).ConfigureAwait(false);
         bundle.Team = FromServer<List<RankingRow>>(team);
+        var best = await LocalQueryAsync("career-best-ranks", new { },
+            (db, token) => Srv.StatsEndpoints.CareerBestRanksAsync(db, token), ct).ConfigureAwait(false);
+        FromServer<CareerBestRanks>(best).ApplyTo(bundle);
         return bundle;
     }
 

@@ -132,6 +132,11 @@ public sealed class StatsController : ControllerBase
         => Run(() => StatsEndpoints.RankingsAsync(_db, fromUtc, toExclusiveUtc, formatIds, tournamentIds,
             seriesIds, matchIds, ct));
 
+    /// <summary>Best rank ever held, per category, over all completed matches.</summary>
+    [HttpGet("rankings/career-best")]
+    public Task<ActionResult<CareerBestRanksDto>> CareerBestRanks(CancellationToken ct)
+        => Run(() => StatsEndpoints.CareerBestRanksAsync(_db, ct));
+
     [HttpGet("rankings/page")]
     public Task<ActionResult<PagedResult<RankingRowDto>>> RankingsPage(
         int skip = 0,

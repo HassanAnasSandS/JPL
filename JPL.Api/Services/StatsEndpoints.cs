@@ -376,6 +376,10 @@ public static class StatsEndpoints
             seriesIds, matchIds, ct);
     }
 
+    /// <summary>Best place every player and team ever held, for clients that build the tables themselves.</summary>
+    public static Task<CareerBestRanksDto> CareerBestRanksAsync(ApiDbContext db, CancellationToken ct = default)
+        => StatsCalculator.BuildCareerBestRanksAsync(db, ct);
+
     public static async Task<PagedResult<RankingRowDto>> RankingsPageAsync(
         ApiDbContext db, int skip, int take, string? q, string? category,
         DateTime? fromUtc, DateTime? toExclusiveUtc,

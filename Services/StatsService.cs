@@ -985,6 +985,15 @@ public sealed partial class StatsService : IStatsService
             {
                 bundle.Team = Array.Empty<RankingRow>();
             }
+            try
+            {
+                (await _api.GetCareerBestRanksAsync(ct).ConfigureAwait(false)).ApplyTo(bundle);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException && ex is not OfflineException
+                                       && !NetworkUi.IsNetworkFailure(ex))
+            {
+                // Older server: the rankings are shown without the career best.
+            }
             return bundle;
         }, ct).ConfigureAwait(false);
     }

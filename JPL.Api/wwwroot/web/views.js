@@ -394,7 +394,7 @@ route('players:id', async (view, id) => {
   const badges = $('#pranks');
   leagueRanks().then(r => {
     badges.innerHTML = [['batting', 'Batting'], ['bowling', 'Bowling'], ['allRounder', 'All-rounder'], ['fielder', 'Fielding'], ['captain', 'Captain']]
-      .map(([k, t]) => { const row = (r?.[k] || []).find(x => x.playerId === id); return row ? `<a class="pill" href="#/l/${C.lid}/rankings">#${row.rank} ${t}</a>` : ''; }).join('');
+      .map(([k, t]) => { const row = (r?.[k] || []).find(x => x.playerId === id); return row ? `<a class="pill" href="#/l/${C.lid}/rankings">#${row.rank} ${t}${row.careerBestRank ? ` <small title="First reached on ${fmtDate(row.careerBestDateUtc)}">Career best #${row.careerBestRank}</small>` : ''}</a>` : ''; }).join('');
   }).catch(() => { });
   const tv = $('#tabv'), HF2 = newFilters();
   let turn = 0;   // only the newest tab / filter may write the result

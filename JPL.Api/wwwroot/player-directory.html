@@ -290,12 +290,12 @@
     }
 
     function rankChips(p) {
-      const chips = [];
-      if (p.batRank) chips.push(`<span class="chip gold">#${p.batRank} Bat</span>`);
-      if (p.bowlRank) chips.push(`<span class="chip gold">#${p.bowlRank} Bowl</span>`);
-      if (p.allRounderRank) chips.push(`<span class="chip gold">#${p.allRounderRank} AR</span>`);
-      if (p.fieldRank) chips.push(`<span class="chip">#${p.fieldRank} Field</span>`);
-      if (p.captainRank) chips.push(`<span class="chip">#${p.captainRank} Cap</span>`);
+      const chips = [], best = n => n ? ` · best #${n}` : "";
+      if (p.batRank) chips.push(`<span class="chip gold">#${p.batRank} Bat${best(p.batBestRank)}</span>`);
+      if (p.bowlRank) chips.push(`<span class="chip gold">#${p.bowlRank} Bowl${best(p.bowlBestRank)}</span>`);
+      if (p.allRounderRank) chips.push(`<span class="chip gold">#${p.allRounderRank} AR${best(p.allRounderBestRank)}</span>`);
+      if (p.fieldRank) chips.push(`<span class="chip">#${p.fieldRank} Field${best(p.fieldBestRank)}</span>`);
+      if (p.captainRank) chips.push(`<span class="chip">#${p.captainRank} Cap${best(p.captainBestRank)}</span>`);
       if (p.potm > 0) chips.push(`<span class="chip gold">${p.potm}× POTM</span>`);
       if (p.hatTricks > 0) chips.push(`<span class="chip gold">${p.hatTricks} Hat</span>`);
       return chips.join("");
@@ -312,7 +312,7 @@
           <div>
             <div class="pn">${esc(r.playerName)}</div>
             <div class="bar-track"><i data-w="${pct}" style="background:linear-gradient(90deg, ${esc(color)}, ${esc(color)}cc)"></i></div>
-            <div class="pd">${esc(r.detail || r.secondary || "")}</div>
+            <div class="pd">${esc(r.detail || r.secondary || "")}${r.careerBestRank ? ` · <b>Career best #${r.careerBestRank}</b>` : ""}</div>
           </div>
           <div>
             <div class="pv">${esc(r.pts || r.primary || "—")}</div>

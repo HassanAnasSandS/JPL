@@ -720,6 +720,7 @@ public interface IApiClient
         IReadOnlyList<Guid>? matchIds = null,
         CancellationToken ct = default);
     Task<RankingsBundle> GetRankingsAsync(CancellationToken ct = default);
+    Task<CareerBestRanks> GetCareerBestRanksAsync(CancellationToken ct = default);
     Task<ApiPagedResult<RankingRow>> GetRankingsPageAsync(
         int skip,
         string category,
@@ -1599,6 +1600,15 @@ public sealed class ApiClient : IApiClient
             await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
             var dto = await response.Content.ReadFromJsonAsync<RankingsBundle>(JsonOptions, ct).ConfigureAwait(false);
             return dto ?? new RankingsBundle();
+        }, ct);
+
+    public Task<CareerBestRanks> GetCareerBestRanksAsync(CancellationToken ct = default)
+        => RunAsync(async http =>
+        {
+            using var response = await http.GetAsync("api/stats/rankings/career-best", ct).ConfigureAwait(false);
+            await EnsureSuccessAsync(response, ct).ConfigureAwait(false);
+            return await response.Content.ReadFromJsonAsync<CareerBestRanks>(JsonOptions, ct).ConfigureAwait(false)
+                ?? new CareerBestRanks();
         }, ct);
 
     public Task<ApiPagedResult<RankingRow>> GetRankingsPageAsync(

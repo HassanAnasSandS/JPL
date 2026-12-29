@@ -199,8 +199,9 @@ public partial class RankingsViewModel : ObservableObject
             if (!_loads.IsCurrent(load))
                 return;
             TotalCount = page.TotalCount;
+            // Before the rows are shown: a row does not tell the screen when its bar changes.
+            RankingBars.Apply(VisibleRows.Concat(page.Items).ToList());
             ListPaging.Append(VisibleRows, page.Items, r => r.PlayerId);
-            RankingBars.Apply(VisibleRows);
             HasMore = page.HasMore;
             OnPropertyChanged(nameof(CountLabel));
         }
@@ -271,7 +272,9 @@ public partial class RankingsViewModel : ObservableObject
 
         _openedRow = row;
         BreakdownName = row.PlayerName;
-        BreakdownRank = row.RankText;
+        BreakdownRank = row.HasCareerBest
+            ? $"{row.RankText} · {row.CareerBestText} ({row.CareerBestDateUtc?.ToLocalTime():dd MMM yyyy})"
+            : row.RankText;
         BreakdownCareerLabel = IsTeam ? "View team" : "Full career";
         Breakdown = RankingExplain.ForRow(SelectedCategory, row);
         if (!IsTeam && row.PlayerId != Guid.Empty && row.Breakdown is null)

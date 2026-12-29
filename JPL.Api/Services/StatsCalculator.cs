@@ -364,6 +364,27 @@ public sealed class RankingRowDto
     public string SecondaryValue { get; set; } = string.Empty;
     public string Detail { get; set; } = string.Empty;
     public double SortScore { get; set; }
+    /// <summary>Best place ever held in this ranking (all matches, no filters) and the match day it was first reached.</summary>
+    public int? CareerBestRank { get; set; }
+    public DateTime? CareerBestDateUtc { get; set; }
+}
+
+public sealed class CareerBestRankDto
+{
+    /// <summary>Player, or team in the team ranking.</summary>
+    public Guid Id { get; set; }
+    public int Rank { get; set; }
+    public DateTime DateUtc { get; set; }
+}
+
+public sealed class CareerBestRanksDto
+{
+    public IReadOnlyList<CareerBestRankDto> Batting { get; set; } = Array.Empty<CareerBestRankDto>();
+    public IReadOnlyList<CareerBestRankDto> Bowling { get; set; } = Array.Empty<CareerBestRankDto>();
+    public IReadOnlyList<CareerBestRankDto> AllRounder { get; set; } = Array.Empty<CareerBestRankDto>();
+    public IReadOnlyList<CareerBestRankDto> Fielder { get; set; } = Array.Empty<CareerBestRankDto>();
+    public IReadOnlyList<CareerBestRankDto> Captain { get; set; } = Array.Empty<CareerBestRankDto>();
+    public IReadOnlyList<CareerBestRankDto> Team { get; set; } = Array.Empty<CareerBestRankDto>();
 }
 
 /// <summary>Team table for Statistics · Teams: matches, NRR, tournaments, series.</summary>
@@ -455,7 +476,7 @@ public sealed class RankingsDto
     public IReadOnlyList<RankingRowDto> Team { get; set; } = Array.Empty<RankingRowDto>();
 }
 
-public static class StatsCalculator
+public static partial class StatsCalculator
 {
     /// <summary>Venue bookings and expenses handed in by the caller instead of read from <c>db</c>.</summary>
     public sealed record PaymentRecords(IReadOnlyList<VenueBooking> Bookings, IReadOnlyList<Expense> Expenses);
@@ -814,6 +835,7 @@ public static class StatsCalculator
         dto.Team = await BuildTeamRankingsAsync(
                 db, fromUtc, toExclusiveUtc, formatIds, tournamentIds, seriesIds, matchIds, ct)
             .ConfigureAwait(false);
+        ApplyCareerBest(dto, await BuildCareerBestRanksAsync(db, ct).ConfigureAwait(false));
         return dto;
     }
 
@@ -1050,6 +1072,16 @@ public static class StatsCalculator
                 .ToDictionaryAsync(p => p.Id, p => p.FullName, ct)
                 .ConfigureAwait(false);
 
+        return RankTeams(matches, innsByMatch, names, captainByTeam, captainNames);
+    }
+
+    private static List<RankingRowDto> RankTeams(
+        IReadOnlyList<Match> matches,
+        Dictionary<Guid, List<Innings>> innsByMatch,
+        Dictionary<Guid, string> names,
+        Dictionary<Guid, Guid?> captainByTeam,
+        Dictionary<Guid, string> captainNames)
+    {
         var rows = new Dictionary<Guid, TeamAccum>();
         foreach (var match in matches)
         {

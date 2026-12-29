@@ -225,10 +225,10 @@
                                     CommandParameter="{Binding .}" />
                             </Border.GestureRecognizers>
                             <Grid ColumnDefinitions="40,*,Auto"
-                                  RowDefinitions="Auto,Auto"
+                                  RowDefinitions="Auto,Auto,Auto"
                                   ColumnSpacing="{OnIdiom Phone=8, Default=10}"
                                   RowSpacing="4">
-                                <Border Grid.RowSpan="2"
+                                <Border Grid.RowSpan="3"
                                         StrokeThickness="0"
                                         BackgroundColor="{StaticResource Primary}"
                                         StrokeShape="RoundRectangle 8"
@@ -253,7 +253,7 @@
                                        TextColor="{StaticResource Link}" />
 
                                 <Label Grid.Column="2"
-                                       Grid.RowSpan="2"
+                                       Grid.RowSpan="3"
                                        Text="{Binding PrimaryLine}"
                                        FontFamily="OpenSansSemibold"
                                        FontSize="{OnIdiom Phone=12, Default=14}"
@@ -267,6 +267,14 @@
                                                   FillColor="{Binding BarColor}"
                                                   HorizontalOptions="Fill"
                                                   VerticalOptions="Center" />
+
+                                <Label Grid.Row="2"
+                                       Grid.Column="1"
+                                       Text="{Binding CareerBestText}"
+                                       IsVisible="{Binding HasCareerBest}"
+                                       FontFamily="OpenSansSemibold"
+                                       FontSize="11"
+                                       TextColor="{StaticResource AccentText}" />
                             </Grid>
                         </Border>
                     </DataTemplate>
