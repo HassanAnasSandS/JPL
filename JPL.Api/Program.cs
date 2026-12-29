@@ -96,6 +96,11 @@ public class Program
                 {
                     ctx.Context.Response.Headers.CacheControl = "public, max-age=0, must-revalidate";
                 }
+                else if (ctx.File.Name.EndsWith(".html", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Pages name the script versions (?v=): a kept copy would hide every update.
+                    ctx.Context.Response.Headers.CacheControl = "no-cache";
+                }
             }
         });
         // Local is HTTP :5025; production HTTPS terminates at reverse proxy (cric360.shoptick.shop).

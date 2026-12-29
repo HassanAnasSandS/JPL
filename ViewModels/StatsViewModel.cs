@@ -44,6 +44,10 @@ public partial class StatsViewModel : ObservableObject
     public ObservableCollection<PartnershipStat> Partnerships { get; } = new();
     public ObservableCollection<PartnershipMatchStat> PartnershipMatchDetails { get; } = new();
     public ObservableCollection<BattingPositionStat> BattingPositions { get; } = new();
+    /// <summary>"Sort by" chips above the head to head cards.</summary>
+    public HeadToHeadSort HeadToHeadOrder { get; } = new();
+    /// <summary>League ranks of the open player, e.g. "#1 Batting" (all matches, no filters).</summary>
+    public ObservableCollection<string> PlayerRanks { get; } = new();
     public ObservableCollection<ApiMatchSummaryDto> PlayerMatchHistory { get; } = new();
     public ObservableCollection<PlayerTournamentHistoryItem> PlayerTournamentHistory { get; } = new();
     public ObservableCollection<PlayerSeriesHistoryItem> PlayerSeriesHistory { get; } = new();
@@ -135,6 +139,11 @@ public partial class StatsViewModel : ObservableObject
     public string CountLabel => TotalCount <= 0
         ? "No stats"
         : $"{(IsNetsAwardsStats ? NetSessionAwards.Count : IsPartnershipStats ? Partnerships.Count : IsTeamStats ? TeamLeaderboard.Count : Leaderboard.Count)} of {TotalCount}";
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(MatchHistoryOrderText))]
+    private bool _matchHistoryOldestFirst;
+    public string MatchHistoryOrderText => MatchHistoryOldestFirst ? "Oldest first" : "Newest first";
+
     public bool IsBattingTab => HeadToHeadMode == 0;
     public bool IsBowlingTab => HeadToHeadMode == 1;
     public bool IsFieldingTab => HeadToHeadMode == 2;
@@ -397,6 +406,7 @@ public partial class StatsViewModel : ObservableObject
 
     partial void OnSelectedCareerChanged(PlayerCareerSummary? value)
     {
+        _ = LoadPlayerRanksAsync(value);
         OnPropertyChanged(nameof(CareerSubtitle));
         OnPropertyChanged(nameof(ShowPlayerDetail));
         OnPropertyChanged(nameof(ShowTeamDetail));
@@ -1453,6 +1463,7 @@ public partial class StatsViewModel : ObservableObject
             PlayerMatchHistory.Clear();
             ApplyMatchStreaksFromCareer(row);
             PlayerMatchHistoryTitle = $"{row.PlayerName} · All Matches";
+            MatchHistoryOldestFirst = false;
             PlayerMatchHistoryError = null;
             ShowPlayerMatchHistory = true;
             IsLoadingPlayerMatchHistory = true;
@@ -1779,6 +1790,17 @@ public partial class StatsViewModel : ObservableObject
         PlayerMatchHistoryError = null;
     }
 
+    /// <summary>Order of the open match list: newest first, or oldest first.</summary>
+    [RelayCommand]
+    private void FlipPlayerMatchHistory()
+    {
+        MatchHistoryOldestFirst = !MatchHistoryOldestFirst;
+        var rows = PlayerMatchHistory.Reverse().ToList();
+        PlayerMatchHistory.Clear();
+        foreach (var match in rows)
+            PlayerMatchHistory.Add(match);
+    }
+
     [RelayCommand]
     private void ClosePlayerTournamentHistory()
     {
@@ -1845,7 +1867,7 @@ public partial class StatsViewModel : ObservableObject
             CaptainVs.Clear();
 
             var career = Leaderboard.FirstOrDefault(p => p.PlayerId == playerId)
-                         ?? await _stats.GetCareerAsync(playerId).ConfigureAwait(true);
+                         ?? await _stats.GetCareerAsync(playerId, StatsSource()).ConfigureAwait(true);
             if (career is null)
             {
                 ErrorMessage = "Player stats not found.";
@@ -1875,6 +1897,34 @@ public partial class StatsViewModel : ObservableObject
         finally
         {
             IsBusy = false;
+        }
+    }
+
+    /// <summary>The rest of the page does not wait for the ranks; without them no badges are shown.</summary>
+    private async Task LoadPlayerRanksAsync(PlayerCareerSummary? career)
+    {
+        PlayerRanks.Clear();
+        if (career is null || IsNetsSource)
+            return;
+        try
+        {
+            var ranks = await _stats.GetRankingsAsync().ConfigureAwait(true);
+            if (!ReferenceEquals(career, SelectedCareer))
+                return;
+            PlayerRanks.Clear();
+            foreach (var (rows, name) in new[]
+                     {
+                         (ranks.Batting, "Batting"), (ranks.Bowling, "Bowling"), (ranks.AllRounder, "All-rounder"),
+                         (ranks.Fielder, "Fielding"), (ranks.Captain, "Captain")
+                     })
+            {
+                if (rows.FirstOrDefault(r => r.PlayerId == career.PlayerId) is { } row)
+                    PlayerRanks.Add($"#{row.Rank} {name}");
+            }
+        }
+        catch (Exception)
+        {
+            // Offline or cancelled: the player's own numbers are still shown.
         }
     }
 
@@ -1933,6 +1983,7 @@ public partial class StatsViewModel : ObservableObject
         {
             IsBusy = true;
             ErrorMessage = null;
+            HeadToHeadOrder.Clear();
             Confrontations.Clear();
             FieldingVs.Clear();
             CaptainVs.Clear();
@@ -1948,7 +1999,7 @@ public partial class StatsViewModel : ObservableObject
                 ConfrontationHeader = $"Partnerships — {SelectedCareer.PlayerName}";
                 var partnershipRows = await _stats.GetPartnershipsAsync(playerId, filter).ConfigureAwait(true);
                 if (gen != _detailGen) return;
-                foreach (var row in partnershipRows) Partnerships.Add(row);
+                HeadToHeadOrder.ShowPairs(Partnerships, partnershipRows);
                 return;
             }
             if (captain)
@@ -1956,8 +2007,7 @@ public partial class StatsViewModel : ObservableObject
                 ConfrontationHeader = $"Captain vs captain — {SelectedCareer.PlayerName}";
                 var rows = await _stats.GetCaptainVsAsync(playerId, filter).ConfigureAwait(true);
                 if (gen != _detailGen) return;
-                foreach (var r in rows)
-                    CaptainVs.Add(r);
+                HeadToHeadOrder.ShowCaptains(CaptainVs, rows);
                 return;
             }
             if (fielding)
@@ -1967,8 +2017,7 @@ public partial class StatsViewModel : ObservableObject
                     : $"Fielding vs batters — {SelectedCareer.PlayerName}";
                 var rows = await _stats.GetFieldingVsAsync(playerId, nets ? "nets" : "matches", filter).ConfigureAwait(true);
                 if (gen != _detailGen) return;
-                foreach (var r in rows)
-                    FieldingVs.Add(r);
+                HeadToHeadOrder.ShowFielding(FieldingVs, rows);
                 return;
             }
             if (batting)
@@ -1978,7 +2027,7 @@ public partial class StatsViewModel : ObservableObject
                     : $"Batting vs bowlers — {SelectedCareer.PlayerName}";
                 var rows = await _stats.GetBattingVsBowlersAsync(playerId, nets ? "nets" : "matches", filter).ConfigureAwait(true);
                 if (gen != _detailGen) return;
-                foreach (var r in rows) Confrontations.Add(r);
+                HeadToHeadOrder.ShowBatting(Confrontations, rows);
             }
             else
             {
@@ -1987,7 +2036,7 @@ public partial class StatsViewModel : ObservableObject
                     : $"Bowling vs batters — {SelectedCareer.PlayerName}";
                 var rows = await _stats.GetBowlingVsBattersAsync(playerId, nets ? "nets" : "matches", filter).ConfigureAwait(true);
                 if (gen != _detailGen) return;
-                foreach (var r in rows) Confrontations.Add(r);
+                HeadToHeadOrder.ShowBowling(Confrontations, rows);
             }
         }
         catch (Exception ex)
@@ -2073,6 +2122,7 @@ public partial class StatsViewModel : ObservableObject
         {
             IsBusy = true;
             ErrorMessage = null;
+            HeadToHeadOrder.Clear();
             TeamVs.Clear();
             var filter = HeadToHeadFilters.Build(out var filterError);
             if (filter is null)
@@ -2093,10 +2143,8 @@ public partial class StatsViewModel : ObservableObject
             if (gen != _detailGen || SelectedTeam is null || !ShowDetail)
                 return;
             foreach (var r in rows)
-            {
                 r.TeamName = teamName;
-                TeamVs.Add(r);
-            }
+            HeadToHeadOrder.ShowTeams(TeamVs, rows);
         }
         catch (Exception ex)
         {

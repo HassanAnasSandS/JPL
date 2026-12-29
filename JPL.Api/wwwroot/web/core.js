@@ -56,6 +56,7 @@ const photoIds = () => cached('photos', async () => new Set(await get('players/p
 const teamPhotoIds = () => cached('tphotos', async () => new Set(await get('teams/photos', null, { signal: new AbortController().signal }).catch(() => [])));
 const formats = () => cached('formats', () => get('formats').then(r => (r || []).filter(f => !f.isDeleted)));
 const filterOptions = () => cached('fopts', () => get('stats/filter-options'));
+const leagueRanks = () => get('stats/rankings');
 const venues = () => cached('venues', () => get('venues').then(r => (r || []).filter(v => !v.isDeleted)).catch(() => []));
 const allPlayers = () => cached('players', async () => {
   const out = []; for (let s = 0; ; s += 100) { const p = await get('players/page', { skip: s, take: 100, status: 'all' }); out.push(...p.items); if (out.length >= p.totalCount || !p.items.length) break; }
@@ -285,6 +286,32 @@ function table(cols, rows, { sortKey, asc, onSort, rowAttr, stickyFirst = true }
   const th = cols.map((c, i) => `<th class="${c.l ? 'l' : ''} ${c.sort ? 'sort' : ''} ${c.sort && c.sort === sortKey ? 'on' : ''} ${i === 0 && stickyFirst ? 'stk' : ''}" ${c.sort ? `data-sort="${c.sort}"` : ''}>${esc(c.t)}${c.sort && c.sort === sortKey ? (asc ? ' ↑' : ' ↓') : ''}</th>`).join('');
   const body = rows.map((r, ri) => `<tr ${rowAttr ? rowAttr(r) : ''}>${cols.map((c, i) => `<td class="${c.cls || ''} ${c.l ? 'l' : ''} ${i === 0 && stickyFirst ? 'stk' : ''}">${c.f ? c.f(r, ri) : esc(r[c.k])}</td>`).join('')}</tr>`).join('');
   return `<table class="t"><thead><tr>${th}</tr></thead><tbody data-list>${body}</tbody></table>`;
+}
+
+/* A table whose rows are all on the page: click a header to sort, click again to reverse.
+   state = {i, asc} is kept by the caller, so the order survives a filter change. A column with ns:1 does not sort. */
+function sortable(host, cols, state) {
+  const body = $('table.t tbody', host), ths = $$('table.t th', host);
+  if (!body) return;
+  const val = tr => {
+    const s = tr.cells[state.i].textContent.trim();
+    if (cols[state.i].l) return s.toLowerCase();
+    const n = parseFloat(s.replace(/,/g, '')); return Number.isNaN(n) ? null : n;
+  };
+  const cmp = (a, b) => typeof a === 'string' ? a.localeCompare(b) : a - b;
+  const paint = () => {
+    if (state.i != null) [...body.rows].map(tr => [val(tr), tr])
+      .sort(([a], [b]) => a === null || b === null ? (a === null) - (b === null) : state.asc ? cmp(a, b) : cmp(b, a))   // no value: always last
+      .forEach(([, tr]) => body.append(tr));
+    ths.forEach((th, i) => { th.classList.toggle('on', i === state.i); th.textContent = cols[i].t + (i === state.i ? (state.asc ? ' ↑' : ' ↓') : ''); });
+  };
+  ths.forEach((th, i) => {
+    if (cols[i].ns) return;
+    th.classList.add('sort'); th.tabIndex = 0;
+    th.onclick = () => { state.asc = state.i === i ? !state.asc : !!cols[i].l; state.i = i; paint(); };
+    th.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); th.onclick(); } };
+  });
+  paint();
 }
 
 function barChart(rows, { gold = false, fmt = n0 } = {}) {

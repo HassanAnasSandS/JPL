@@ -473,6 +473,24 @@
                         <Label Text="{Binding CareerSubtitle}"
                                FontSize="13"
                                TextColor="{StaticResource NightMuted}" />
+                        <FlexLayout BindableLayout.ItemsSource="{Binding PlayerRanks}"
+                                    Wrap="Wrap"
+                                    AlignItems="Start">
+                            <BindableLayout.ItemTemplate>
+                                <DataTemplate x:DataType="x:String">
+                                    <Border StrokeThickness="0"
+                                            BackgroundColor="{StaticResource Secondary}"
+                                            Padding="10,4"
+                                            Margin="0,0,6,6"
+                                            StrokeShape="RoundRectangle 12">
+                                        <Label Text="{Binding .}"
+                                               FontSize="12"
+                                               FontFamily="OpenSansSemibold"
+                                               TextColor="{StaticResource OnAccent}" />
+                                    </Border>
+                                </DataTemplate>
+                            </BindableLayout.ItemTemplate>
+                        </FlexLayout>
                     </VerticalStackLayout>
                 </Border>
 
@@ -1276,6 +1294,30 @@
                                FontFamily="OpenSansSemibold"
                                TextColor="{StaticResource TextPrimary}" />
 
+                        <VerticalStackLayout Spacing="6" BindingContext="{Binding HeadToHeadOrder}" x:DataType="vm:HeadToHeadSort"
+                                             IsVisible="{Binding CanSort}">
+                            <Label Text="Sort by" FontSize="11" TextColor="{StaticResource TextSecondary}" />
+                            <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                                <HorizontalStackLayout Spacing="8" BindableLayout.ItemsSource="{Binding Chips}">
+                                    <BindableLayout.ItemTemplate>
+                                        <DataTemplate x:DataType="vm:HeadToHeadSortChip">
+                                            <Button Text="{Binding Text}"
+                                                    Style="{StaticResource StatsChip}"
+                                                    Command="{Binding SortByCommand, Source={RelativeSource AncestorType={x:Type vm:HeadToHeadSort}}, x:DataType=vm:HeadToHeadSort}"
+                                                    CommandParameter="{Binding .}">
+                                                <Button.Triggers>
+                                                    <DataTrigger TargetType="Button" Binding="{Binding IsOn}" Value="True">
+                                                        <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                                        <Setter Property="TextColor" Value="White" />
+                                                    </DataTrigger>
+                                                </Button.Triggers>
+                                            </Button>
+                                        </DataTemplate>
+                                    </BindableLayout.ItemTemplate>
+                                </HorizontalStackLayout>
+                            </ScrollView>
+                        </VerticalStackLayout>
+
                         <VerticalStackLayout BindableLayout.ItemsSource="{Binding Confrontations}"
                                              Spacing="10"
                                              IsVisible="{Binding ShowConfrontationsList}">
@@ -1764,6 +1806,29 @@
                                     <ctrl:HeadToHeadFilterView />
                                 </ctrl:FilterDrawer>
                             </Grid>
+                            <VerticalStackLayout Spacing="6" BindingContext="{Binding HeadToHeadOrder}" x:DataType="vm:HeadToHeadSort"
+                                                 IsVisible="{Binding CanSort}">
+                                <Label Text="Sort by" FontSize="11" TextColor="{StaticResource TextSecondary}" />
+                                <ScrollView Orientation="Horizontal" HorizontalScrollBarVisibility="Never">
+                                    <HorizontalStackLayout Spacing="8" BindableLayout.ItemsSource="{Binding Chips}">
+                                        <BindableLayout.ItemTemplate>
+                                            <DataTemplate x:DataType="vm:HeadToHeadSortChip">
+                                                <Button Text="{Binding Text}"
+                                                        Style="{StaticResource StatsChip}"
+                                                        Command="{Binding SortByCommand, Source={RelativeSource AncestorType={x:Type vm:HeadToHeadSort}}, x:DataType=vm:HeadToHeadSort}"
+                                                        CommandParameter="{Binding .}">
+                                                    <Button.Triggers>
+                                                        <DataTrigger TargetType="Button" Binding="{Binding IsOn}" Value="True">
+                                                            <Setter Property="BackgroundColor" Value="{StaticResource Primary}" />
+                                                            <Setter Property="TextColor" Value="White" />
+                                                        </DataTrigger>
+                                                    </Button.Triggers>
+                                                </Button>
+                                            </DataTemplate>
+                                        </BindableLayout.ItemTemplate>
+                                    </HorizontalStackLayout>
+                                </ScrollView>
+                            </VerticalStackLayout>
                             <VerticalStackLayout BindableLayout.ItemsSource="{Binding TeamVs}" Spacing="10">
                                 <BindableLayout.EmptyView>
                                     <Label Text="No 1 vs 1 matches yet"
@@ -2111,10 +2176,12 @@
                         MaximumWidthRequest="780" MaximumHeightRequest="760"
                         HeightRequest="{OnIdiom Phone=620, Default=720}">
                     <Grid RowDefinitions="Auto,Auto,Auto,*" RowSpacing="12">
-                        <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
                             <Label Text="{Binding PlayerMatchHistoryTitle}" FontSize="18" FontFamily="OpenSansSemibold"
                                    TextColor="{StaticResource TextPrimary}" VerticalOptions="Center" />
-                            <Button Grid.Column="1" Text="Close" Style="{StaticResource GhostButton}"
+                            <Button Grid.Column="1" Text="{Binding MatchHistoryOrderText}" Style="{StaticResource GhostButton}"
+                                    Command="{Binding FlipPlayerMatchHistoryCommand}" Padding="12,6" />
+                            <Button Grid.Column="2" Text="Close" Style="{StaticResource GhostButton}"
                                     Command="{Binding ClosePlayerMatchHistoryCommand}" Padding="12,6" />
                         </Grid>
                         <Grid Grid.Row="1" ColumnDefinitions="*,*" RowDefinitions="Auto,Auto" ColumnSpacing="8" RowSpacing="8">
