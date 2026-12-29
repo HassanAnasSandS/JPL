@@ -1,5 +1,6 @@
 using JPL.Data;
 using JPL.Domain;
+using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 
 namespace JPL.Services;
@@ -13,6 +14,8 @@ public interface IPlayerService
     Task<Player?> GetAsync(Guid id, CancellationToken ct = default);
     Task<Player> CreateAsync(PlayerDraft draft, CancellationToken ct = default);
     Task<Player> UpdateAsync(Guid id, PlayerDraft draft, CancellationToken ct = default);
+    /// <summary>Sets the password the player uses to edit their own profile on the website.</summary>
+    Task SetPasswordAsync(Guid id, string password, CancellationToken ct = default);
     Task SetActiveAsync(Guid id, bool isActive, CancellationToken ct = default);
     Task SoftDeleteAsync(Guid id, CancellationToken ct = default);
 }
@@ -30,6 +33,21 @@ public sealed record PlayerDraft(
     string? BattingStyle = null,
     string? BowlingStyle = null,
     string? Bio = null);
+
+/// <summary>Same rules as PlayerPasswords on the server.</summary>
+public static class PlayerPasswordRules
+{
+    public const string SyncEntityType = "PlayerPassword";
+
+    public static string? Problem(string? password)
+    {
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 6)
+            return "Password must be at least 6 characters.";
+        if (password.Length > 128)
+            return "Password must be 128 characters or fewer.";
+        return password != password.Trim() ? "Password cannot start or end with a space." : null;
+    }
+}
 
 /// <summary>SQLite is the read/write source; server refreshes and writes flow through the durable outbox.</summary>
 public sealed class PlayerService : IPlayerService
@@ -255,6 +273,18 @@ public sealed class PlayerService : IPlayerService
         _squadCache.ClearAll();
         _sync.RequestSyncNow();
         return player;
+    }
+
+    public async Task SetPasswordAsync(Guid id, string password, CancellationToken ct = default)
+    {
+        _auth.EnsureCanWrite();
+        // Only the hash is kept in the queue and sent; the server checks its format (PlayerPasswords).
+        var hash = new PasswordHasher<Player>().HashPassword(new Player(), password);
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await DbBootstrap.EnsureSyncSchemaAsync(db, ct).ConfigureAwait(false);
+        _outbox.Enqueue(db, PlayerPasswordRules.SyncEntityType, id, "Upsert", new { passwordHash = hash });
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        _sync.RequestSyncNow();
     }
 
     public async Task SetActiveAsync(Guid id, bool isActive, CancellationToken ct = default)

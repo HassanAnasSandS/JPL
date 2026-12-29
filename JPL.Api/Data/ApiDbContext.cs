@@ -37,6 +37,10 @@ public sealed class ApiDbContext : DbContext
     public Guid CurrentLeagueId => _league.CurrentLeagueId;
 
     public DbSet<Player> Players => Set<Player>();
+    // Player sign-in, gallery and links are website only: never add them to SyncEntityTypes.
+    public DbSet<PlayerLogin> PlayerLogins => Set<PlayerLogin>();
+    public DbSet<PlayerPhoto> PlayerPhotos => Set<PlayerPhoto>();
+    public DbSet<PlayerLink> PlayerLinks => Set<PlayerLink>();
     public DbSet<Team> Teams => Set<Team>();
     public DbSet<TeamPlayer> TeamPlayers => Set<TeamPlayer>();
     public DbSet<SyncReceipt> SyncReceipts => Set<SyncReceipt>();
@@ -118,6 +122,29 @@ public sealed class ApiDbContext : DbContext
             e.Property(x => x.Bio).HasMaxLength(500);
             e.Property(x => x.ImagePath).HasMaxLength(80);
             e.HasIndex(x => x.FullName);
+        });
+
+        modelBuilder.Entity<PlayerLogin>(e =>
+        {
+            e.HasKey(x => x.PlayerId);
+            e.Property(x => x.PlayerId).ValueGeneratedNever();
+            e.Property(x => x.PasswordHash).HasMaxLength(200).IsRequired();
+        });
+
+        modelBuilder.Entity<PlayerPhoto>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.FileName).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Caption).HasMaxLength(120);
+            e.HasIndex(x => x.PlayerId);
+        });
+
+        modelBuilder.Entity<PlayerLink>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Title).HasMaxLength(80).IsRequired();
+            e.Property(x => x.Url).HasMaxLength(1000).IsRequired();
+            e.HasIndex(x => x.PlayerId);
         });
 
         modelBuilder.Entity<Team>(e =>

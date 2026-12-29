@@ -621,6 +621,7 @@ public partial class SyncLogsViewModel : ObservableObject
             "SeriesFixture" => "Series match",
             "TournamentFixture" => "Tournament match",
             "TeamPlayer" => "Team squad",
+            PlayerPasswordRules.SyncEntityType => "Player password",
             "NetSession" => "Practice session",
             "NetDelivery" => "Practice delivery",
             _ => entityType

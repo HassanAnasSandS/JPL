@@ -380,7 +380,8 @@ function careerTiles(c, kind) {
   };
   return `<div class="tiles">${map[kind].map(([k, v, cls]) => tile(k, v ?? 0, cls)).join('')}</div>`;
 }
-route('players:id', async (view, id) => {
+route('players:id', async (view, id, rest) => {
+  if (rest[0] === 'edit') return editPlayerProfile(view, id);
   // match statistics never count nets, so the sessions come from the nets statistics
   const [p, c, nets] = await Promise.all([get(`players/${id}`), get(`stats/players/${id}`, null, { allow404: true }),
     get(`stats/players/${id}`, { source: 'nets' }, { allow404: true }).catch(e => { if (e.name === 'AbortError') throw e; return null; })]);
@@ -388,9 +389,10 @@ route('players:id', async (view, id) => {
   setTop(p.fullName, C.league?.name || '', backBtn(`#/l/${C.lid}/players`, 'Players'));
   const c0 = c || {};
   view.innerHTML = `<section class="hero"><div class="row" style="gap:18px">${av(p.id, p.fullName, 'lg')}<div class="grow"><div class="big">${esc(p.fullName)}</div><div class="meta">${esc([p.nickName && `“${p.nickName}”`, p.playingRole, p.battingStyle, p.bowlingStyle].filter(Boolean).join(' · ') || 'Player')}</div>${p.bio ? `<div class="meta" style="margin-top:6px">${esc(p.bio)}</div>` : ''}<div class="ranks" id="pranks"></div></div></div>
-    <div class="result"><span>${n0(c0.matches)} matches · ${n0(c0.runs)} runs · ${n0(c0.wickets)} wickets · ${n0((c0.catches || 0) + (c0.runOutsEffected || 0) + (c0.stumpings || 0))} dismissals in the field</span>${p.isActive ? '<span class="pill ok">Active</span>' : '<span class="pill">Inactive</span>'}</div></section>
-    <div class="tabs">${[['rec', 'Overview'], ['bat', 'Batting'], ['bowl', 'Bowling'], ['field', 'Fielding'], ['cap', 'Captaincy'], ['hist', 'Matches'], ['vsb', 'vs Bowlers'], ['vsbt', 'vs Batters'], ['vsf', 'Fielding vs'], ['vsc', 'vs Captains'], ['ps', 'Partnerships']].map(([k, t], i) => `<button data-t="${k}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div><div id="h2hf"></div><div id="tabv"></div>`;
+    <div class="result"><span>${n0(c0.matches)} matches · ${n0(c0.runs)} runs · ${n0(c0.wickets)} wickets · ${n0((c0.catches || 0) + (c0.runOutsEffected || 0) + (c0.stumpings || 0))} dismissals in the field</span><span class="row"><button type="button" class="btn pri" id="pedit">Edit profile</button>${p.isActive ? '<span class="pill ok">Active</span>' : '<span class="pill">Inactive</span>'}</span></div></section>
+    <div class="tabs">${[['rec', 'Overview'], ['bat', 'Batting'], ['bowl', 'Bowling'], ['field', 'Fielding'], ['cap', 'Captaincy'], ['hist', 'Matches'], ['gal', 'Gallery'], ['vsb', 'vs Bowlers'], ['vsbt', 'vs Batters'], ['vsf', 'Fielding vs'], ['vsc', 'vs Captains'], ['ps', 'Partnerships']].map(([k, t], i) => `<button data-t="${k}" class="${i ? '' : 'on'}">${t}</button>`).join('')}</div><div id="h2hf"></div><div id="tabv"></div>`;
   // the rankings of the whole league take a moment: the page does not wait for them
+  $('#pedit').onclick = () => openPlayerProfile(id, p.fullName);
   const badges = $('#pranks');
   leagueRanks().then(r => {
     badges.innerHTML = [['batting', 'Batting'], ['bowling', 'Bowling'], ['allRounder', 'All-rounder'], ['fielder', 'Fielding'], ['captain', 'Captain']]
@@ -425,6 +427,7 @@ route('players:id', async (view, id) => {
       const list = v => { const h = $('#pmatches', tv); if (h) h.innerHTML = (v === 'old' ? [...r].reverse() : r).map(m => matchCard(m)).join(''); };
       onChips(tv, list, 'od'); list('new');
     }
+    else if (k === 'gal') { const my = turn; await playerGallery(tv, id, () => my === turn); }
     else if (k === 'vsb') await conf('vs-bowlers', [nm('bowlerId', 'bowlerName'), { t: 'Balls', k: 'balls' }, { t: 'Runs', f: r => `<b>${r.runs}</b>` }, { t: 'Outs', k: 'outs' }, { t: 'SR', f: r => r.balls ? n1(r.runs * 100 / r.balls) : '–' }, { t: '0', k: 'dots' }, { t: '4s', k: 'fours' }, { t: '6s', k: 'sixes' }, { t: 'Bld', k: 'bowled' }, { t: 'Cgt', k: 'caught' }], 'Balls');
     else if (k === 'vsbt') await conf('vs-batters', [nm('batterId', 'batterName'), { t: 'Balls', k: 'balls' }, { t: 'Runs', k: 'runs' }, { t: 'Wkts', f: r => `<b>${r.outs}</b>` }, { t: 'Econ', f: r => r.balls ? n1(r.runs * 6 / r.balls, 2) : '–' }, { t: '0', k: 'dots' }, { t: '4s', k: 'fours' }, { t: '6s', k: 'sixes' }], 'Balls');
     else if (k === 'vsf') await conf('vs-fielding', [nm('batterId', 'batterName'), { t: 'Catches', k: 'catches' }, { t: 'Run outs', k: 'runOuts' }, { t: 'Stumpings', k: 'stumpings' }, { t: 'Dropped', k: 'droppedCatches' }, { t: 'Total', f: r => `<b>${r.total}</b>` }], 'Total');

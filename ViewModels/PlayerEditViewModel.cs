@@ -25,6 +25,10 @@ public partial class PlayerEditViewModel : ObservableObject
     [ObservableProperty] private string battingStyle = string.Empty;
     [ObservableProperty] private string bowlingStyle = string.Empty;
     [ObservableProperty] private string bio = string.Empty;
+    [ObservableProperty] private string password = string.Empty;
+    [ObservableProperty] private bool isPasswordHidden = true;
+    [ObservableProperty] private string passwordLabel = "Password *";
+    [ObservableProperty] private string passwordHint = NewPasswordHint;
     [ObservableProperty] private string title = "Register player";
     [ObservableProperty] private bool isBusy;
     [ObservableProperty] private string? errorMessage;
@@ -39,6 +43,9 @@ public partial class PlayerEditViewModel : ObservableObject
     [ObservableProperty] private bool hasPhoto;
     [ObservableProperty] private bool isPhotoModalOpen;
     [ObservableProperty] private IReadOnlyList<PlayerAvatar> avatars = [];
+
+    private const string NewPasswordHint = "At least 6 characters. Give it to the player: it opens their own profile on the website, where they add gallery photos and links.";
+    private const string EditPasswordHint = "Leave empty to keep the current password. A new one replaces it the next time you sync.";
 
     private Guid? _existingId;
     private byte[]? _pendingJpeg;
@@ -99,6 +106,13 @@ public partial class PlayerEditViewModel : ObservableObject
         IsPhotoModalOpen = true;
     }
 
+    public string PasswordToggleText => IsPasswordHidden ? "Show" : "Hide";
+
+    partial void OnIsPasswordHiddenChanged(bool value) => OnPropertyChanged(nameof(PasswordToggleText));
+
+    [RelayCommand]
+    private void TogglePassword() => IsPasswordHidden = !IsPasswordHidden;
+
     [RelayCommand]
     private void ClosePhoto() => IsPhotoModalOpen = false;
 
@@ -129,6 +143,12 @@ public partial class PlayerEditViewModel : ObservableObject
         OnPropertyChanged(nameof(StatusText));
     }
 
+    private void ShowEditPassword()
+    {
+        PasswordLabel = "New password (optional)";
+        PasswordHint = EditPasswordHint;
+    }
+
     public async Task InitializeAsync()
     {
         Avatars = await PlayerAvatars.AllAsync().ConfigureAwait(true);
@@ -157,6 +177,7 @@ public partial class PlayerEditViewModel : ObservableObject
 
         _existingId = id;
         Title = IsViewMode ? "View player" : "Edit player";
+        ShowEditPassword();
         var player = await _players.GetAsync(id).ConfigureAwait(true);
         if (player is null)
         {
@@ -277,6 +298,12 @@ public partial class PlayerEditViewModel : ObservableObject
             if (name.Length > 120)
                 throw new ArgumentException("Player name must be 120 characters or fewer.");
 
+            // A new player needs one; an existing player keeps theirs when it is left empty.
+            var newPassword = Password ?? string.Empty;
+            if ((_existingId is null || newPassword.Length > 0)
+                && PlayerPasswordRules.Problem(newPassword) is { } passwordProblem)
+                throw new ArgumentException(passwordProblem);
+
             var draft = new PlayerDraft(
                 name,
                 IsActive,
@@ -297,7 +324,14 @@ public partial class PlayerEditViewModel : ObservableObject
                 id = created.Id;
                 _existingId = id;
                 Title = "Edit player";
+                ShowEditPassword();
                 OnPropertyChanged(nameof(HasPublicProfile));
+            }
+
+            if (newPassword.Length > 0)
+            {
+                await _players.SetPasswordAsync(id, newPassword).ConfigureAwait(true);
+                Password = string.Empty;
             }
 
             if (_pendingJpeg is { Length: > 0 })

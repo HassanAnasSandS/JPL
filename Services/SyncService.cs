@@ -2523,6 +2523,7 @@ public sealed class SyncService : ISyncService, ISyncTrigger, IAsyncDisposable
         var order = entityType switch
         {
             nameof(Player) => 0,
+            PlayerPasswordRules.SyncEntityType => 5,
             nameof(Team) => 10,
             nameof(Format) => 20,
             nameof(Venue) => 30,

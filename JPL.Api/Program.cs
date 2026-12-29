@@ -56,6 +56,8 @@ public class Program
         builder.Services.AddScoped<IApiLeagueScope, ApiLeagueScope>();
         builder.Services.AddSingleton<PlayerImageStore>();
         builder.Services.AddSingleton<TeamImageStore>();
+        builder.Services.AddSingleton<PlayerGalleryStore>();
+        builder.Services.AddSingleton<PlayerPasses>();
         builder.Services.AddSingleton<LeagueDatabaseManager>();
         builder.Services.AddScoped<IApiDbFactory, ApiDbFactory>();
         builder.Services.AddScoped(sp => sp.GetRequiredService<IApiDbFactory>().CreateForRequest());

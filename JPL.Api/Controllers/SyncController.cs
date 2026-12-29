@@ -105,6 +105,10 @@ public sealed class SyncController : ControllerBase
                 case "Player":
                     await ApplyPlayerAsync(request, ct).ConfigureAwait(false);
                     break;
+                case PlayerPasswords.SyncEntityType:
+                    if (await ApplyPlayerPasswordAsync(request, ct).ConfigureAwait(false) is { } problem)
+                        return BadRequest(new SyncPushResponse(false, problem));
+                    break;
                 case "Team":
                     await ApplyTeamAsync(request, ct).ConfigureAwait(false);
                     break;
@@ -655,6 +659,30 @@ public sealed class SyncController : ControllerBase
         }
         value = default;
         return false;
+    }
+
+    /// <summary>
+    /// The League Admin sets a player's website password. The device sends only its hash, and nothing
+    /// is written to the change feed, so it never reaches another device.
+    /// </summary>
+    private async Task<string?> ApplyPlayerPasswordAsync(SyncPushRequest request, CancellationToken ct)
+    {
+        using var payload = JsonDocument.Parse(request.PayloadJson);
+        var hash = payload.RootElement.TryGetProperty("passwordHash", out var value) ? value.GetString() : null;
+        if (!PlayerPasswords.IsWellFormedHash(hash))
+            return "Invalid player password.";
+        var player = await _db.Players.AsNoTracking().Where(p => p.Id == request.EntityId)
+            .Select(p => new { p.IsDeleted }).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (player is null)
+            return "The player is not on the server yet.";
+        if (player.IsDeleted)
+            return null;
+        var login = await _db.PlayerLogins.FirstOrDefaultAsync(l => l.PlayerId == request.EntityId, ct).ConfigureAwait(false);
+        if (login is null)
+            _db.PlayerLogins.Add(login = new PlayerLogin { PlayerId = request.EntityId });
+        login.PasswordHash = hash!;
+        login.UpdatedAtUnixMs = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        return null;
     }
 
     private async Task ApplyPlayerAsync(SyncPushRequest request, CancellationToken ct)

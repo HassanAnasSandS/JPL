@@ -208,7 +208,7 @@ public sealed class PlayersController : ControllerBase
         if (!TryValidatePlayerName(request.FullName, out var name, out var error))
             return BadRequest(error);
 
-        if (await PlayerNameTakenAsync(name, excludeId: null, ct).ConfigureAwait(false))
+        if (await PlayerNameTakenAsync(_db, name, excludeId: null, ct).ConfigureAwait(false))
             return BadRequest($"Player name \"{name}\" already exists.");
 
         var now = DateTime.Now;
@@ -242,7 +242,7 @@ public sealed class PlayersController : ControllerBase
         if (player is null)
             return NotFound();
 
-        if (await PlayerNameTakenAsync(name, excludeId: id, ct).ConfigureAwait(false))
+        if (await PlayerNameTakenAsync(_db, name, excludeId: id, ct).ConfigureAwait(false))
             return BadRequest($"Player name \"{name}\" already exists.");
 
         player.FullName = name;
@@ -259,10 +259,10 @@ public sealed class PlayersController : ControllerBase
         return Ok(ToDto(player));
     }
 
-    private async Task<bool> PlayerNameTakenAsync(string name, Guid? excludeId, CancellationToken ct)
+    internal static async Task<bool> PlayerNameTakenAsync(ApiDbContext db, string name, Guid? excludeId, CancellationToken ct)
     {
         var key = name.ToLowerInvariant();
-        return await _db.Players.AsNoTracking()
+        return await db.Players.AsNoTracking()
             .AnyAsync(
                 p => !p.IsDeleted
                      && (excludeId == null || p.Id != excludeId)
@@ -271,7 +271,7 @@ public sealed class PlayersController : ControllerBase
             .ConfigureAwait(false);
     }
 
-    private static bool TryValidatePlayerName(string? raw, out string name, out string error)
+    internal static bool TryValidatePlayerName(string? raw, out string name, out string error)
     {
         name = (raw ?? string.Empty).Trim();
         error = string.Empty;
@@ -313,7 +313,7 @@ public sealed class PlayersController : ControllerBase
         p.Version, p.UpdatedAtUtc, p.IsDeleted, p.IsActive,
         p.NickName, p.PlayingRole, p.BattingStyle, p.BowlingStyle, p.Bio);
 
-    private static string? TrimTo(string? raw, int max)
+    internal static string? TrimTo(string? raw, int max)
     {
         var s = raw?.Trim();
         if (string.IsNullOrWhiteSpace(s))

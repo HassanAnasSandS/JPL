@@ -352,6 +352,7 @@ public sealed class LeagueDatabaseManager
         await EnsureTeamImagePathColumnAsync(dbName, ct).ConfigureAwait(false);
         await EnsureVenueBookingParticipantAmountColumnAsync(dbName, ct).ConfigureAwait(false);
         await EnsureExpenseTablesAsync(dbName, ct).ConfigureAwait(false);
+        await EnsurePlayerPortalTablesAsync(db, ct).ConfigureAwait(false);
         await DropSportsLeagueIdColumnsAsync(dbName, ct).ConfigureAwait(false);
         await DropLeagueDirectoryTablesAsync(dbName, ct).ConfigureAwait(false);
     }
@@ -630,6 +631,63 @@ public sealed class LeagueDatabaseManager
             /* already exists */
         }
     }
+
+    /// <summary>Player sign-in, gallery and links for the website (EnsureCreated only covers new leagues).</summary>
+    private async Task EnsurePlayerPortalTablesAsync(ApiDbContext db, CancellationToken ct)
+        => await db.Database.ExecuteSqlRawAsync(_sqlServer
+            ? """
+              IF OBJECT_ID(N'dbo.PlayerLogins', N'U') IS NULL
+                  CREATE TABLE dbo.PlayerLogins (
+                      PlayerId uniqueidentifier NOT NULL CONSTRAINT PK_PlayerLogins PRIMARY KEY,
+                      PasswordHash nvarchar(200) NOT NULL,
+                      UpdatedAtUnixMs bigint NOT NULL
+                  );
+              IF OBJECT_ID(N'dbo.PlayerPhotos', N'U') IS NULL
+              BEGIN
+                  CREATE TABLE dbo.PlayerPhotos (
+                      Id uniqueidentifier NOT NULL CONSTRAINT PK_PlayerPhotos PRIMARY KEY,
+                      PlayerId uniqueidentifier NOT NULL,
+                      FileName nvarchar(80) NOT NULL,
+                      Caption nvarchar(120) NULL,
+                      CreatedAtUnixMs bigint NOT NULL
+                  );
+                  CREATE INDEX IX_PlayerPhotos_PlayerId ON dbo.PlayerPhotos (PlayerId);
+              END;
+              IF OBJECT_ID(N'dbo.PlayerLinks', N'U') IS NULL
+              BEGIN
+                  CREATE TABLE dbo.PlayerLinks (
+                      Id uniqueidentifier NOT NULL CONSTRAINT PK_PlayerLinks PRIMARY KEY,
+                      PlayerId uniqueidentifier NOT NULL,
+                      Title nvarchar(80) NOT NULL,
+                      Url nvarchar(1000) NOT NULL,
+                      CreatedAtUnixMs bigint NOT NULL
+                  );
+                  CREATE INDEX IX_PlayerLinks_PlayerId ON dbo.PlayerLinks (PlayerId);
+              END;
+              """
+            : """
+              CREATE TABLE IF NOT EXISTS "PlayerLogins" (
+                  "PlayerId" TEXT NOT NULL CONSTRAINT "PK_PlayerLogins" PRIMARY KEY,
+                  "PasswordHash" TEXT NOT NULL,
+                  "UpdatedAtUnixMs" INTEGER NOT NULL
+              );
+              CREATE TABLE IF NOT EXISTS "PlayerPhotos" (
+                  "Id" TEXT NOT NULL CONSTRAINT "PK_PlayerPhotos" PRIMARY KEY,
+                  "PlayerId" TEXT NOT NULL,
+                  "FileName" TEXT NOT NULL,
+                  "Caption" TEXT NULL,
+                  "CreatedAtUnixMs" INTEGER NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS "IX_PlayerPhotos_PlayerId" ON "PlayerPhotos" ("PlayerId");
+              CREATE TABLE IF NOT EXISTS "PlayerLinks" (
+                  "Id" TEXT NOT NULL CONSTRAINT "PK_PlayerLinks" PRIMARY KEY,
+                  "PlayerId" TEXT NOT NULL,
+                  "Title" TEXT NOT NULL,
+                  "Url" TEXT NOT NULL,
+                  "CreatedAtUnixMs" INTEGER NOT NULL
+              );
+              CREATE INDEX IF NOT EXISTS "IX_PlayerLinks_PlayerId" ON "PlayerLinks" ("PlayerId");
+              """, ct).ConfigureAwait(false);
 
     private async Task EnsureExpenseTablesAsync(string dbName, CancellationToken ct)
     {

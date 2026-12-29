@@ -44,7 +44,7 @@ const store = {
   set(k, v) { try { localStorage.setItem('c360:' + k, JSON.stringify(v)); } catch { } }
 };
 const img = {
-  player: id => `${API}/${C.lid}/players/${id}/image`,
+  player: id => `${API}/${C.lid}/players/${id}/image${C.newPhoto?.[id] ? '?t=' + C.newPhoto[id] : ''}`,
   team: id => `${API}/${C.lid}/teams/${id}/image`,
   league: id => `${API}/leagues/${id}/logo`
 };
@@ -100,6 +100,7 @@ const I = {
   search: '<circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/>',
   filter: '<path d="M4 5h16l-6 8v5l-4 2v-7z"/>',
   more: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
+  link: '<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   cols: '<path d="M4 4h16v16H4zM10 4v16M15 4v16"/>'
 };
 const icon = (k, w = 19) => `<svg viewBox="0 0 24 24" width="${w}" height="${w}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${I[k] || ''}</svg>`;
@@ -133,7 +134,7 @@ function shell() {
         <div><h6>EXPLORE</h6><a href="#/">All leagues</a><a href="#/#features">Features</a><a href="#/#how">How it works</a></div>
         <div><h6>RUN A LEAGUE</h6><a href="${WA}" target="_blank" rel="noopener">WhatsApp 0322 2857730</a><span style="display:block;margin:6px 0">@official.cric360</span><a href="/privacy.html">Privacy policy</a></div>
       </div>
-      <div class="wrapx bt">© ${new Date().getFullYear()} Cric360 · Viewing as guest, read only</div>
+      <div class="wrapx bt">© ${new Date().getFullYear()} Cric360 · Viewing as guest</div>
     </footer>
     <nav class="tabbar" id="tabbar"></nav>
     <div class="sheet" id="sheet"><div class="pnl"><div class="grab"></div><div class="gr" id="sheetgr"></div></div></div>
